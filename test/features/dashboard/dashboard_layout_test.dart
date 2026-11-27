@@ -171,8 +171,8 @@ void main() {
       (tester) async {
         await _mount(tester, Size(width, 900));
         expect(find.byTooltip('Entender os saldos'), findsOneWidget);
-        expect(find.text('A receber'), findsOneWidget);
-        expect(find.text('A pagar'), findsOneWidget);
+        expect(find.textContaining('A receber'), findsOneWidget);
+        expect(find.textContaining('A pagar'), findsOneWidget);
         final selector = tester.getRect(
           find.byKey(const ValueKey('dashboard-month-selector')),
         );
@@ -434,7 +434,11 @@ void main() {
       find.descendant(of: card, matching: find.text('••••')),
       findsNWidgets(2),
     );
-    expect(find.text('••••'), findsNWidgets(6));
+    // Destaque (saldo e previsão) e Receitas/Despesas; os pendentes ficam
+    // na mesma linha do rótulo.
+    expect(find.text('••••'), findsNWidgets(4));
+    expect(find.textContaining('A receber ••••'), findsOneWidget);
+    expect(find.textContaining('A pagar ••••'), findsOneWidget);
     await tester.tap(eye);
     await tester.pumpAndSettle();
     expect(

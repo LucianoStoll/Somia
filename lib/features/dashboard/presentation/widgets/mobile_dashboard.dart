@@ -1,5 +1,4 @@
 import 'summary_insights.dart';
-import 'dashboard_transfers_card.dart';
 import 'dashboard_analysis_view.dart';
 import 'recent_activity_details.dart';
 import 'dart:math' as math;
@@ -226,39 +225,137 @@ class _CurrencySection extends StatelessWidget {
     String money(int value, [String sign = '']) =>
         hidden ? '••••' : '$sign${_money(value, code)}';
 
-    Widget figure(String label, String value, Color color,
-        {String? route, String? key}) {
-      final content = Padding(
-        key: key == null ? null : ValueKey('mobile-$key-$code'),
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label, style: TextStyle(color: t.muted, fontSize: 13)),
-            const SizedBox(height: SomiaSpace.xs),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(value,
-                  style: TextStyle(
-                      color: color, fontSize: 17, fontWeight: FontWeight.w700)),
+    Widget tile(Widget content,
+            {required String linkKey, required VoidCallback onTap}) =>
+        Material(
+          color: t.surface,
+          shape: somiaSurfaceShape(t, SomiaRadius.md),
+          child: InkWell(
+            key: ValueKey(linkKey),
+            customBorder: somiaSurfaceShape(t, SomiaRadius.md),
+            onTap: onTap,
+            child: content,
+          ),
+        );
+
+    // Receitas e Despesas: valor do mês e, abaixo, o que ainda falta.
+    Widget figure(String label, String value, Color color, Color dot,
+            String pendingLabel, String pending, String route, String key) =>
+        tile(
+          Padding(
+            key: ValueKey('mobile-$key-$code'),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  Container(
+                      width: 8,
+                      height: 8,
+                      decoration:
+                          BoxDecoration(color: dot, shape: BoxShape.circle)),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(label,
+                        style: TextStyle(color: t.muted, fontSize: 13)),
+                  ),
+                ]),
+                const SizedBox(height: SomiaSpace.xs),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(value,
+                      style: TextStyle(
+                          color: color,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700)),
+                ),
+                Divider(height: 14, color: t.outline),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text.rich(
+                      TextSpan(children: [
+                        TextSpan(
+                            text: '$pendingLabel ',
+                            style: TextStyle(color: t.muted)),
+                        TextSpan(
+                            text: pending,
+                            style: TextStyle(
+                                color: t.ink, fontWeight: FontWeight.w600)),
+                      ]),
+                      style: const TextStyle(fontSize: 12)),
+                ),
+              ],
             ),
-          ],
-        ),
-      );
-      return Material(
-        color: t.surface,
-        shape: somiaSurfaceShape(t, SomiaRadius.md),
-        child: route == null
-            ? content
-            : InkWell(
-                key: ValueKey('dashboard-link-$route'),
-                customBorder: somiaSurfaceShape(t, SomiaRadius.md),
-                onTap: () => context.go(route),
-                child: content,
-              ),
-      );
-    }
+          ),
+          linkKey: 'dashboard-link-$route',
+          onTap: () => context.go(route),
+        );
+
+    final transfers = tile(
+      Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+        child: Row(children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+                color: t.background,
+                borderRadius: BorderRadius.circular(SomiaRadius.sm)),
+            child: Icon(Icons.swap_horiz, size: 20, color: t.transfer),
+          ),
+          const SizedBox(width: SomiaSpace.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                    currency.transferCount == 1
+                        ? 'Transferências, 1 no mês'
+                        : 'Transferências, ${currency.transferCount} no mês',
+                    style: TextStyle(color: t.muted, fontSize: 13)),
+                const SizedBox(height: 2),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text.rich(TextSpan(children: [
+                    TextSpan(
+                        text: money(currency.transferredMinor),
+                        style: const TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w700)),
+                    TextSpan(
+                        text: ' realizadas',
+                        style: TextStyle(color: t.muted, fontSize: 13)),
+                  ])),
+                ),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text.rich(
+                      TextSpan(children: [
+                        TextSpan(
+                            text: 'Pendentes ou agendadas ',
+                            style: TextStyle(color: t.muted)),
+                        TextSpan(
+                            text: money(currency.pendingTransferMinor),
+                            style: TextStyle(
+                                color: t.ink, fontWeight: FontWeight.w600)),
+                      ]),
+                      style: const TextStyle(fontSize: 12)),
+                ),
+              ],
+            ),
+          ),
+          Icon(Icons.chevron_right, color: t.muted, size: 18),
+        ]),
+      ),
+      linkKey: 'dashboard-transfers-$code',
+      onTap: () {
+        referenceMonth.select(month);
+        context.go(AppRoutes.transfersPath);
+      },
+    );
 
     Widget row(Widget left, Widget right) => Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -382,29 +479,31 @@ class _CurrencySection extends StatelessWidget {
           child: Column(
             children: [
               row(
-                figure('Recebido no mês', money(d?.incomeMinor ?? 0, '+ '),
-                    t.income),
                 figure(
-                    'Pago no mês',
+                    'Receitas',
+                    money(d?.incomeMinor ?? 0, '+ '),
+                    t.income,
+                    t.income,
+                    'A receber',
+                    money(d?.pendingIncomeMinor ?? 0, '+ '),
+                    AppRoutes.incomePath,
+                    'income'),
+                figure(
+                    'Despesas',
                     money((d?.expenseMinor ?? 0) + (d?.cardPaymentsMinor ?? 0),
                         '− '),
-                    t.ink),
-              ),
-              const SizedBox(height: 10),
-              row(
-                figure('A receber', money(d?.pendingIncomeMinor ?? 0, '+ '),
-                    t.income,
-                    route: AppRoutes.incomePath, key: 'income'),
-                figure(
+                    t.ink,
+                    t.expense,
                     'A pagar',
                     money(
                         (d?.pendingExpenseMinor ?? 0) +
                             (d?.pendingInvoicesMinor ?? 0),
                         '− '),
-                    t.ink,
-                    route: AppRoutes.expensesPath,
-                    key: 'expense'),
+                    AppRoutes.expensesPath,
+                    'expense'),
               ),
+              const SizedBox(height: 10),
+              transfers,
             ],
           ),
         ),
@@ -425,7 +524,6 @@ class _CurrencySection extends StatelessWidget {
           key: ValueKey('mobile-history-$code'),
           currency: currency,
         )),
-        section(DashboardTransfersCard(currency: currency, month: month)),
         section(AccountTypesPanel(currency: currency)),
         const SizedBox(height: 12),
       ],
