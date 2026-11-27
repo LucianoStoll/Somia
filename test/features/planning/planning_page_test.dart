@@ -86,7 +86,8 @@ void main() {
       await tester.tap(find.text('Salvar limite'));
       await tester.pumpAndSettle();
       expect((await repo.budgets(referenceMonth.value)).single.amount, 50000);
-      expect(find.text('Limite: R\$ 500,00'), findsOneWidget);
+      expect(find.text('Limite'), findsOneWidget);
+      expect(find.text('R\$ 500,00'), findsWidgets);
       await tester.tap(find.text('Metas'));
       await tester.pumpAndSettle();
       expect(find.text('Nova meta'), findsOneWidget);

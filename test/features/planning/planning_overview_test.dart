@@ -57,10 +57,7 @@ void main() {
       await open(month);
       final accounts = find.text('Ver contas (2)');
       await tester.scrollUntilVisible(accounts, -200);
-      final tile = tester.widget<ExpansionTile>(
-          find.ancestor(of: accounts, matching: find.byType(ExpansionTile)));
-      if (!tile.initiallyExpanded &&
-          find.text('Conta principal').evaluate().isEmpty) {
+      if (find.text('Conta principal').evaluate().isEmpty) {
         await tester.tap(accounts);
         await tester.pumpAndSettle();
       }
@@ -157,9 +154,13 @@ void main() {
       category('e', 'Alimentação'),
       category('sub', 'Mercado', parent: 'e'),
     ]);
-    await tester.tap(find.byKey(const ValueKey('planning-category-other')));
+    // Com até seis categorias não há "Outras"; a lista completa fica em
+    // Ver categorias.
+    expect(find.byKey(const ValueKey('planning-category-other')), findsNothing);
+    await tester.ensureVisible(find.text('Ver categorias'));
+    await tester.tap(find.text('Ver categorias'));
     await tester.pumpAndSettle();
-    expect(find.text('Lazer'), findsOneWidget);
+    expect(find.text('Lazer'), findsWidgets);
     await tester.tap(find.byKey(const ValueKey('planning-category-detail-e')));
     await tester.pumpAndSettle();
     expect(find.text('Mercado'), findsOneWidget);

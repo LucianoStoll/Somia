@@ -65,7 +65,6 @@ void main() {
       MonthlySpend(null, null, 'USD', 'income', 0, 10000),
       MonthlySpend(null, null, 'USD', 'expense', 0, 25000),
     ]);
-    expect(find.text('Novembro 2026 · USD'), findsOneWidget);
     expect(find.text('-150,0%'), findsOneWidget);
     expect(find.text('Despesas previstas acima das receitas.'), findsOneWidget);
     expect(find.text('50,0%'), findsNothing);
@@ -84,7 +83,8 @@ void main() {
     expect(find.text('—'), findsOneWidget);
     await tester.tap(find.byTooltip('Como os indicadores são calculados'));
     await tester.pumpAndSettle();
-    expect(find.text('Sobre os indicadores'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.text('Sobre os indicadores'), findsNWidgets(2));
     await tester.tap(find.text('Entendi'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);

@@ -20,20 +20,25 @@ const monthNames = [
 ];
 
 class MonthSelector extends StatelessWidget {
-  const MonthSelector(
-      {super.key,
-      required this.month,
-      required this.onChanged,
-      this.compact = false,
-      this.header = false,
-      this.arrows = true,
-      this.centered = false});
+  const MonthSelector({
+    super.key,
+    required this.month,
+    required this.onChanged,
+    this.compact = false,
+    this.header = false,
+    this.arrows = true,
+    this.centered = false,
+    this.trailingArrows = false,
+  });
   final DateTime month;
   final ValueChanged<DateTime> onChanged;
   final bool compact;
   final bool header;
   final bool arrows;
   final bool centered;
+
+  /// Mês por extenso à esquerda e as duas setas juntas à direita.
+  final bool trailingArrows;
 
   Future<void> _choose(BuildContext context) async {
     final selected = await showDialog<DateTime>(
@@ -92,6 +97,31 @@ class MonthSelector extends StatelessWidget {
             ],
           ]),
     );
+    if (trailingArrows) {
+      return Row(children: [
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () => _choose(context),
+              style: TextButton.styleFrom(
+                foregroundColor: t.ink,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                textStyle: const TextStyle(
+                    fontFamily: somiaFontFamily,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700),
+              ),
+              child: Text('${monthNames[month.month - 1]} ${month.year}',
+                  maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ),
+        ),
+        arrow('Mês anterior', Icons.chevron_left, -1),
+        const SizedBox(width: 6),
+        arrow('Próximo mês', Icons.chevron_right, 1),
+      ]);
+    }
     return Row(
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment:

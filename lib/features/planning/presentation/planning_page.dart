@@ -1,5 +1,8 @@
 import '../../../core/widgets/module_surface.dart';
 import 'planning_overview.dart';
+import 'planning_widgets.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../categories/presentation/category_visuals.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -163,55 +166,138 @@ class _PlanningPageState extends State<PlanningPage> {
     }
   }
 
-  String money(int n, String code) => MoneyMinor.display(n, code);
-  Widget progress(int amount, int target) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: LinearProgressIndicator(
-          value: target <= 0 ? 0 : (amount / target).clamp(0.0, 1.0)));
-  Widget budgetCard(BudgetLimit b) => Card(
-      child: Padding(
-          padding: const EdgeInsets.all(16),
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Expanded(
-                  child: Text(b.name,
-                      style: Theme.of(context).textTheme.titleMedium)),
-              PopupMenuButton<String>(
-                  enabled: !busy,
-                  onSelected: (v) => v == 'edit'
-                      ? budgetForm(b)
-                      : act(() async {
-                          if (await confirm(
-                              'Excluir o limite deste mês? Os lançamentos serão mantidos.')) {
-                            await repo.deleteBudget(b.id);
-                          }
-                        }),
-                  itemBuilder: (_) => const [
-                        PopupMenuItem(value: 'edit', child: Text('Editar')),
-                        PopupMenuItem(value: 'delete', child: Text('Excluir'))
-                      ])
+  String money(int n, String code) => MoneyMinor.display(n, code)
+      .replaceAllMapped(RegExp(r'\d{1,3}(?=(\d{3})+,)'), (m) => '${m[0]}.');
+
+  Widget _menu(List<(String, String)> items, void Function(String) onSelected,
+          String tooltip) =>
+      PopupMenuButton<String>(
+          enabled: !busy,
+          tooltip: tooltip,
+          icon: Icon(Icons.more_vert, color: context.somia.muted),
+          onSelected: onSelected,
+          itemBuilder: (_) => [
+                for (final (value, label) in items)
+                  PopupMenuItem(value: value, child: Text(label)),
+              ]);
+
+  Widget budgetCard(BudgetLimit b) {
+    final t = context.somia;
+    final over = b.projected > b.amount;
+    final ratio = b.amount <= 0 ? 0.0 : b.projected / b.amount;
+    final real = b.amount <= 0 ? 0.0 : (b.realized / b.amount).clamp(0.0, 1.0);
+    final projected = ratio.clamp(0.0, 1.0);
+    final category = categories.where((c) => c.id == b.categoryId).firstOrNull;
+    final available = b.amount - b.projected;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: PlanningSection(
+        padding: const EdgeInsets.fromLTRB(18, 10, 6, 16),
+        children: [
+          Row(children: [
+            Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(
+                    color: category == null
+                        ? t.muted
+                        : categoryDisplayColor(category),
+                    shape: BoxShape.circle)),
+            const SizedBox(width: 8),
+            Expanded(
+                child: Text(b.name,
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.w700))),
+            Text('${(ratio * 100).round()}%',
+                style:
+                    const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+            _menu(const [('edit', 'Editar'), ('delete', 'Excluir')], (v) {
+              if (v == 'edit') {
+                budgetForm(b);
+              } else {
+                act(() async {
+                  if (await confirm(
+                      'Excluir o limite deste mês? Os lançamentos serão mantidos.')) {
+                    await repo.deleteBudget(b.id);
+                  }
+                });
+              }
+            }, 'Ações do limite'),
+          ]),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(0, 4, 12, 12),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: SizedBox(
+                height: 8,
+                child: Stack(children: [
+                  Positioned.fill(child: ColoredBox(color: t.outline)),
+                  FractionallySizedBox(
+                      widthFactor: projected,
+                      heightFactor: 1,
+                      child: ColoredBox(
+                          color: over
+                              ? t.expense
+                              : t.accent
+                                  .withValues(alpha: t.isDark ? .38 : .32))),
+                  FractionallySizedBox(
+                      widthFactor: real,
+                      heightFactor: 1,
+                      child: ColoredBox(color: over ? t.expense : t.accent)),
+                ]),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: PlanningGrid(children: [
+              PlanningFigure(
+                  label: 'Limite', value: money(b.amount, b.currency)),
+              PlanningFigure(
+                  label: 'Realizado', value: money(b.realized, b.currency)),
+              PlanningFigure(
+                  label: 'Previsto total',
+                  value: money(b.projected, b.currency)),
+              PlanningFigure(
+                  label: 'Disponível no previsto',
+                  value:
+                      '${available < 0 ? '− ' : ''}${money(available.abs(), b.currency)}',
+                  color: available < 0 ? t.expense : null),
             ]),
-            Text('Limite: ${money(b.amount, b.currency)}',
-                style: const TextStyle(
-                    fontSize: 23,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFFA5BCD0))),
-            progress(b.realized, b.amount),
-            Wrap(spacing: 16, runSpacing: 6, children: [
-              Text('Realizado: ${money(b.realized, b.currency)}'),
-              Text('Previsto total: ${money(b.projected, b.currency)}')
-            ]),
-            Text(
-                'Disponível no previsto: ${money(b.amount - b.projected, b.currency)}'),
-            if (b.projected > b.amount)
-              Text('O previsto ultrapassa o limite.',
-                  style: TextStyle(color: Theme.of(context).colorScheme.error))
-            else if (b.projected * 100 >= b.amount * 80)
-              const Text('Atenção: previsto a partir de 80% do limite.',
-                  style: TextStyle(color: Color(0xFFD8C49E), fontSize: 12)),
-          ])));
+          ),
+          if (over || b.projected * 100 >= b.amount * 80)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(0, 12, 12, 0),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  border: Border.all(color: over ? t.expense : t.accent),
+                  borderRadius: BorderRadius.circular(SomiaRadius.sm),
+                ),
+                child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.warning_amber_rounded,
+                          size: 18, color: over ? t.expense : t.accent),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                            over
+                                ? 'O previsto ultrapassa o limite em ${money(-available, b.currency)}.'
+                                : 'Atenção: previsto a partir de 80% do limite.',
+                            style: const TextStyle(fontSize: 13)),
+                      ),
+                    ]),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget goalCard(PlanningGoal g) {
+    final t = context.somia;
     final left = math.max(0, g.target - g.saved), today = DateTime.now();
     final months = g.deadline == null
         ? 0
@@ -221,180 +307,333 @@ class _PlanningPageState extends State<PlanningPage> {
                 g.deadline!.month -
                 today.month +
                 1);
-    return Card(
-        child: Padding(
-            padding: const EdgeInsets.all(16),
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Expanded(
-                    child: Text('${g.name}${g.archived ? ' · arquivada' : ''}',
-                        style: Theme.of(context).textTheme.titleMedium)),
-                PopupMenuButton<String>(
-                    enabled: !busy,
-                    onSelected: (v) => v == 'edit'
-                        ? goalForm(g.kind, g)
-                        : act(() async {
-                            if (v == 'archive') {
-                              await repo.archiveGoal(g);
-                            } else if (await confirm(
-                                'Excluir esta meta? O dinheiro permanece nas contas.')) {
-                              await repo.deleteGoal(g.id);
-                            }
-                          }),
-                    itemBuilder: (_) => [
-                          const PopupMenuItem(
-                              value: 'edit', child: Text('Editar')),
-                          PopupMenuItem(
-                              value: 'archive',
-                              child:
-                                  Text(g.archived ? 'Reativar' : 'Arquivar')),
-                          const PopupMenuItem(
-                              value: 'delete', child: Text('Excluir'))
-                        ])
+    final done = g.target > 0 && left == 0;
+    final expired = g.deadline != null &&
+        DateTime(g.deadline!.year, g.deadline!.month, g.deadline!.day)
+            .isBefore(DateTime(today.year, today.month, today.day));
+    final linked = forecast
+        .where((a) => g.accounts.contains(a.id))
+        .map((a) => a.name)
+        .join(', ');
+    final kind = g.kind == 'reserve'
+        ? 'Reserva, ${g.months} meses de cobertura'
+        : 'Meta';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: PlanningSection(
+        padding: const EdgeInsets.fromLTRB(18, 12, 6, 18),
+        children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(g.name,
+                          style: const TextStyle(
+                              fontSize: 17, fontWeight: FontWeight.w700)),
+                      Text(g.archived ? '$kind, arquivada' : kind,
+                          style: TextStyle(fontSize: 13, color: t.muted)),
+                    ]),
+              ),
+            ),
+            _menu([
+              ('edit', 'Editar'),
+              ('archive', g.archived ? 'Reativar' : 'Arquivar'),
+              ('delete', 'Excluir'),
+            ], (v) {
+              if (v == 'edit') {
+                goalForm(g.kind, g);
+              } else {
+                act(() async {
+                  if (v == 'archive') {
+                    await repo.archiveGoal(g);
+                  } else if (await confirm(
+                      'Excluir esta meta? O dinheiro permanece nas contas.')) {
+                    await repo.deleteGoal(g.id);
+                  }
+                });
+              }
+            }, 'Ações da meta'),
+          ]),
+          const SizedBox(height: 12),
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Expanded(
+                child: PlanningFigure(
+                    label: 'Saldo atual vinculado',
+                    value: money(g.saved, g.currency),
+                    size: 24),
+              ),
+              const SizedBox(width: 12),
+              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Text('Objetivo',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: t.muted)),
+                Text(money(g.target, g.currency),
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.w700)),
               ]),
-              Text('Saldo atual vinculado: ${money(g.saved, g.currency)}'),
-              Text('Objetivo: ${money(g.target, g.currency)}'),
-              progress(g.saved, g.target),
-              if (g.kind == 'reserve')
-                Text(
-                    '${g.months} meses × ${money(g.monthlyEssential, g.currency)} de gastos essenciais médios.'),
-              if (g.kind == 'reserve' && g.target == 0)
-                const Text(
-                    'Sem base de gastos essenciais nos três meses completos anteriores. Revise as categorias e o histórico.'),
-              if (g.target > 0)
-                Text(left == 0
-                    ? 'Objetivo alcançado'
-                    : 'Faltam ${money(left, g.currency)}'),
-              if (g.deadline != null)
-                Text(
-                    'Prazo: ${g.deadline!.day}/${g.deadline!.month}/${g.deadline!.year}'),
-              if (!g.archived && g.deadline != null && left > 0)
-                Text(DateTime(g.deadline!.year, g.deadline!.month,
-                            g.deadline!.day)
-                        .isBefore(DateTime(today.year, today.month, today.day))
-                    ? 'Prazo vencido. Revise a meta.'
-                    : 'Referência mensal até o prazo: ${money((left + months - 1) ~/ months, g.currency)}'),
-            ])));
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(0, 12, 12, 0),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(5),
+              child: LinearProgressIndicator(
+                  minHeight: 10,
+                  value:
+                      g.target <= 0 ? 0 : (g.saved / g.target).clamp(0.0, 1.0),
+                  color: done ? t.income : t.accent,
+                  backgroundColor: t.outline),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(0, 12, 12, 0),
+            child: Text(
+              [
+                if (g.kind == 'reserve')
+                  '${g.months} meses × ${money(g.monthlyEssential, g.currency)} de gastos essenciais médios.',
+                if (g.kind == 'reserve' && g.target == 0)
+                  'Sem base de gastos essenciais nos três meses completos anteriores. Revise as categorias e o histórico.',
+                if (linked.isNotEmpty) 'Contas vinculadas: $linked.',
+              ].join(' '),
+              style: TextStyle(fontSize: 13, color: t.muted, height: 1.45),
+            ),
+          ),
+          if (g.target > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: done
+                        ? null
+                        : t.accent.withValues(alpha: t.isDark ? .14 : .12),
+                    border: done ? Border.all(color: t.income) : null,
+                    borderRadius: BorderRadius.circular(SomiaRadius.pill),
+                  ),
+                  child: Text(
+                      done
+                          ? 'Objetivo alcançado'
+                          : 'Faltam ${money(left, g.currency)}',
+                      style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: done ? t.income : t.ink)),
+                ),
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(0, 12, 12, 0),
+            child: Divider(height: 1, color: t.outline),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(0, 10, 12, 0),
+            child: PlanningGrid(children: [
+              PlanningFigure(
+                  label: 'Prazo',
+                  value: g.deadline == null
+                      ? 'Sem prazo'
+                      : '${g.deadline!.day.toString().padLeft(2, '0')}/${g.deadline!.month.toString().padLeft(2, '0')}/${g.deadline!.year}'),
+              PlanningFigure(
+                  label: 'Referência mensal até o prazo',
+                  value: g.archived || g.deadline == null || left == 0
+                      ? 'Sem referência'
+                      : expired
+                          ? 'Prazo vencido. Revise a meta.'
+                          : money((left + months - 1) ~/ months, g.currency),
+                  color: expired && left > 0 ? t.expense : null),
+            ]),
+          ),
+        ],
+      ),
+    );
   }
 
+  Widget _actions(List<Widget> children) => Padding(
+        padding: const EdgeInsets.fromLTRB(8, 12, 8, 8),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: children,
+        ),
+      );
+
   @override
-  Widget build(BuildContext context) => DefaultTabController(
-      length: 3,
-      child: ModuleSurface(
-          child: Scaffold(
-              appBar: AppBar(
-                  leading: somiaMenuLeading(context),
-                  title: const Text('Planejamento'),
-                  bottom: const TabBar(tabs: [
-                    Tab(text: 'Visão geral'),
-                    Tab(text: 'Orçamentos'),
-                    Tab(text: 'Metas')
-                  ])),
-              body: loading
-                  ? const Center(child: CircularProgressIndicator())
-                  : error != null
-                      ? Center(
-                          child: TextButton(
-                              onPressed: load,
-                              child: const Text('Tentar carregar novamente')))
-                      : Column(children: [
-                          Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: SizedBox(
-                                  width: double.infinity,
-                                  child: MonthSelector(
-                                      centered: true,
-                                      month: referenceMonth.value,
-                                      onChanged: referenceMonth.select))),
-                          Expanded(
-                              child: TabBarView(children: [
-                            PlanningOverview(
-                                month: referenceMonth.value,
-                                accounts: forecast,
-                                categories: categories,
-                                spending: spending,
-                                previousSpending: previousSpending,
-                                budgets: budgets,
-                                onRefresh: load,
-                                loadEntries:
-                                    (month, type, currency, categoryId) =>
-                                        repo.entries(month,
-                                            type: type,
-                                            currency: currency,
-                                            categoryId: categoryId)),
-                            RefreshIndicator(
-                                onRefresh: load,
-                                child: ListView(
-                                    padding: const EdgeInsets.fromLTRB(
-                                        16, 4, 16, 24),
-                                    children: [
-                                      Wrap(spacing: 8, children: [
-                                        FilledButton.icon(
-                                            onPressed: busy
-                                                ? null
-                                                : () => budgetForm(),
-                                            icon: const Icon(Icons.add),
-                                            label: const Text('Novo limite')),
-                                        TextButton(
-                                            onPressed: busy
-                                                ? null
-                                                : () => act(() =>
-                                                    repo.copyPrevious(
-                                                        referenceMonth.value)),
-                                            child: const Text(
-                                                'Copiar mês anterior'))
-                                      ]),
-                                      ModuleDetails(
-                                          title: 'Como funcionam os limites',
-                                          children: [
-                                            const Text(
-                                                'Limites independentes por mês. Previsto total inclui o realizado e os lançamentos pendentes. Categoria principal já inclui suas subcategorias.')
-                                          ]),
-                                      if (budgets.isEmpty)
-                                        const Padding(
-                                            padding: EdgeInsets.all(20),
+  Widget build(BuildContext context) {
+    final t = context.somia;
+    return DefaultTabController(
+        length: 3,
+        child: ModuleSurface(
+            child: Scaffold(
+                appBar: AppBar(
+                    leading: somiaMenuLeading(context),
+                    title: const Text('Planejamento'),
+                    bottom: PreferredSize(
+                      preferredSize: const Size.fromHeight(58),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                        child: Container(
+                          height: 46,
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: t.surface,
+                            borderRadius:
+                                BorderRadius.circular(SomiaRadius.pill),
+                          ),
+                          child: TabBar(
+                            dividerHeight: 0,
+                            labelPadding:
+                                const EdgeInsets.symmetric(horizontal: 4),
+                            indicatorSize: TabBarIndicatorSize.tab,
+                            indicator: BoxDecoration(
+                              color: t.ink,
+                              borderRadius:
+                                  BorderRadius.circular(SomiaRadius.pill),
+                            ),
+                            labelColor: t.background,
+                            unselectedLabelColor: t.ink,
+                            labelStyle: const TextStyle(
+                                fontFamily: somiaFontFamily,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700),
+                            unselectedLabelStyle: const TextStyle(
+                                fontFamily: somiaFontFamily,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600),
+                            tabs: const [
+                              Tab(text: 'Visão geral'),
+                              Tab(text: 'Orçamentos'),
+                              Tab(text: 'Metas')
+                            ],
+                          ),
+                        ),
+                      ),
+                    )),
+                body: loading
+                    ? const Center(child: CircularProgressIndicator())
+                    : error != null
+                        ? Center(
+                            child: TextButton(
+                                onPressed: load,
+                                child: const Text('Tentar carregar novamente')))
+                        : Column(children: [
+                            Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                                child: MonthSelector(
+                                    trailingArrows: true,
+                                    month: referenceMonth.value,
+                                    onChanged: referenceMonth.select)),
+                            Expanded(
+                                child: TabBarView(children: [
+                              PlanningOverview(
+                                  month: referenceMonth.value,
+                                  accounts: forecast,
+                                  categories: categories,
+                                  spending: spending,
+                                  previousSpending: previousSpending,
+                                  budgets: budgets,
+                                  onRefresh: load,
+                                  loadEntries:
+                                      (month, type, currency, categoryId) =>
+                                          repo.entries(month,
+                                              type: type,
+                                              currency: currency,
+                                              categoryId: categoryId)),
+                              RefreshIndicator(
+                                  onRefresh: load,
+                                  child: ListView(
+                                      padding: const EdgeInsets.fromLTRB(
+                                          16, 0, 16, 24),
+                                      children: [
+                                        _actions([
+                                          FilledButton.icon(
+                                              onPressed: busy
+                                                  ? null
+                                                  : () => budgetForm(),
+                                              icon: const Icon(Icons.add),
+                                              label: const Text('Novo limite')),
+                                          OutlinedButton(
+                                              onPressed: busy
+                                                  ? null
+                                                  : () => act(() =>
+                                                      repo.copyPrevious(
+                                                          referenceMonth
+                                                              .value)),
+                                              child: const Text(
+                                                  'Copiar mês anterior')),
+                                          const PlanningHelpButton(
+                                              label:
+                                                  'Como funcionam os limites',
+                                              text:
+                                                  'Limites independentes por mês. Previsto total inclui o realizado e os lançamentos pendentes. Categoria principal já inclui suas subcategorias.'),
+                                        ]),
+                                        if (budgets.isEmpty)
+                                          Padding(
+                                              padding: const EdgeInsets.all(20),
+                                              child: Text(
+                                                  'Nenhum limite neste mês. Adicione uma categoria para começar.',
+                                                  style: TextStyle(
+                                                      color: t.muted))),
+                                        ...budgets.map(budgetCard),
+                                        if (budgets.isNotEmpty)
+                                          Padding(
+                                            padding: const EdgeInsets.fromLTRB(
+                                                8, 2, 8, 0),
                                             child: Text(
-                                                'Nenhum limite neste mês. Adicione uma categoria para começar.')),
-                                      ...budgets.map(budgetCard),
-                                    ])),
-                            RefreshIndicator(
-                                onRefresh: load,
-                                child: ListView(
-                                    padding: const EdgeInsets.fromLTRB(
-                                        16, 4, 16, 24),
-                                    children: [
-                                      Wrap(spacing: 8, children: [
-                                        FilledButton.icon(
-                                            onPressed: busy
-                                                ? null
-                                                : () => goalForm('goal'),
-                                            icon: const Icon(Icons.add),
-                                            label: const Text('Nova meta')),
-                                        TextButton.icon(
-                                            onPressed: busy
-                                                ? null
-                                                : () => goalForm('reserve'),
-                                            icon: const Icon(
-                                                Icons.savings_outlined),
-                                            label: const Text(
-                                                'Reserva de emergência'))
-                                      ]),
-                                      ModuleDetails(
-                                          title: 'Como funcionam as metas',
-                                          children: [
-                                            const Text(
-                                                'Progresso pelo saldo atual das contas vinculadas, independente do mês selecionado. Vincular não transfere ou bloqueia dinheiro. Use contas separadas para cada meta.')
-                                          ]),
-                                      if (goals.isEmpty)
-                                        const Padding(
-                                            padding: EdgeInsets.all(20),
-                                            child: Text(
-                                                'Crie sua primeira meta ou reserva.')),
-                                      ...goals.map(goalCard),
-                                    ])),
-                          ])),
-                        ]))));
+                                                'Barra cheia mostra o realizado; a parte clara, o que ainda está previsto até o fim do mês.',
+                                                style: TextStyle(
+                                                    fontSize: 13,
+                                                    color: t.muted,
+                                                    height: 1.45)),
+                                          ),
+                                      ])),
+                              RefreshIndicator(
+                                  onRefresh: load,
+                                  child: ListView(
+                                      padding: const EdgeInsets.fromLTRB(
+                                          16, 0, 16, 24),
+                                      children: [
+                                        _actions([
+                                          FilledButton.icon(
+                                              onPressed: busy
+                                                  ? null
+                                                  : () => goalForm('goal'),
+                                              icon: const Icon(Icons.add),
+                                              label: const Text('Nova meta')),
+                                          OutlinedButton(
+                                              onPressed: busy
+                                                  ? null
+                                                  : () => goalForm('reserve'),
+                                              child: const Text(
+                                                  'Reserva de emergência')),
+                                          const PlanningHelpButton(
+                                              label: 'Como funcionam as metas',
+                                              text:
+                                                  'Progresso pelo saldo atual das contas vinculadas, independente do mês selecionado. Vincular não transfere ou bloqueia dinheiro. Use contas separadas para cada meta.'),
+                                        ]),
+                                        if (goals.isEmpty)
+                                          Padding(
+                                              padding: const EdgeInsets.all(20),
+                                              child: Text(
+                                                  'Crie sua primeira meta ou reserva.',
+                                                  style: TextStyle(
+                                                      color: t.muted))),
+                                        ...goals.map(goalCard),
+                                      ])),
+                            ])),
+                          ]))));
+  }
 }
 
 class BudgetForm extends StatefulWidget {
