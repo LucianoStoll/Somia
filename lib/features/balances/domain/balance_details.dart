@@ -11,7 +11,15 @@ class BalanceDetails {
       this.pendingExpenseMinor = 0,
       this.pendingTransferInMinor = 0,
       this.pendingTransferOutMinor = 0,
-      this.pendingInvoicesMinor = 0});
+      this.pendingInvoicesMinor = 0,
+      int? monthPendingIncomeMinor,
+      int? monthPendingExpenseMinor,
+      int? monthPendingInvoicesMinor})
+      : monthPendingIncomeMinor = monthPendingIncomeMinor ?? pendingIncomeMinor,
+        monthPendingExpenseMinor =
+            monthPendingExpenseMinor ?? pendingExpenseMinor,
+        monthPendingInvoicesMinor =
+            monthPendingInvoicesMinor ?? pendingInvoicesMinor;
   final int openingMinor,
       incomeMinor,
       expenseMinor,
@@ -23,6 +31,13 @@ class BalanceDetails {
       pendingTransferInMinor,
       pendingTransferOutMinor,
       pendingInvoicesMinor;
+
+  /// O que ainda falta receber ou pagar com vencimento no próprio mês.
+  /// Em meses futuros não inclui pendências dos meses anteriores, que já
+  /// entram no saldo previsto; no mês atual e nos passados inclui atrasos.
+  final int monthPendingIncomeMinor,
+      monthPendingExpenseMinor,
+      monthPendingInvoicesMinor;
   int get currentMinor =>
       openingMinor +
       incomeMinor -

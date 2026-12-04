@@ -485,7 +485,7 @@ class _CurrencySection extends StatelessWidget {
                     t.income,
                     t.income,
                     'A receber',
-                    money(d?.pendingIncomeMinor ?? 0, '+ '),
+                    money(d?.monthPendingIncomeMinor ?? 0, '+ '),
                     AppRoutes.incomePath,
                     'income'),
                 figure(
@@ -496,8 +496,8 @@ class _CurrencySection extends StatelessWidget {
                     t.expense,
                     'A pagar',
                     money(
-                        (d?.pendingExpenseMinor ?? 0) +
-                            (d?.pendingInvoicesMinor ?? 0),
+                        (d?.monthPendingExpenseMinor ?? 0) +
+                            (d?.monthPendingInvoicesMinor ?? 0),
                         '− '),
                     AppRoutes.expensesPath,
                     'expense'),

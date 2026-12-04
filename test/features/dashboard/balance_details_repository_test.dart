@@ -75,6 +75,62 @@ void main() {
     return s;
   }
 
+  test('mês futuro: a receber e a pagar só com vencimento no próprio mês',
+      () async {
+    await tx(wallet.id, 1000, DateTime.utc(2026, 10, 20));
+    await tx(wallet.id, 2000, DateTime.utc(2026, 11, 10));
+    await tx(wallet.id, 3000, DateTime.utc(2026, 12, 10));
+    await tx(wallet.id, 50000, DateTime.utc(2026, 11, 5),
+        type: TransactionType.income);
+    await tx(wallet.id, 70000, DateTime.utc(2026, 12, 5),
+        type: TransactionType.income);
+    final repo =
+        SqliteDashboardRepository(db, asOf: DateTime.utc(2026, 10, 15));
+    Future<DashboardCurrencySummary> at(DateTime m) async =>
+        (await repo.load(m))
+            .currencies
+            .singleWhere((c) => c.currencyCode == 'BRL');
+    final december = (await at(DateTime.utc(2026, 12))).balanceDetails!;
+    expect(december.monthPendingExpenseMinor, 3000);
+    expect(december.monthPendingIncomeMinor, 70000);
+    // O saldo previsto continua acumulando os meses anteriores.
+    expect(december.pendingExpenseMinor, 6000);
+    expect(december.pendingIncomeMinor, 120000);
+    final october = (await at(DateTime.utc(2026, 10))).balanceDetails!;
+    expect(october.monthPendingExpenseMinor, october.pendingExpenseMinor);
+    expect(october.monthPendingExpenseMinor, 1000);
+  });
+
+  test('mês futuro: a pagar soma só a fatura que vence no mês', () async {
+    final cards = CardsRepository(db);
+    final card = await cards.save(CardDraft(
+        name: 'Cartão', paymentAccountId: bank.id, closingDay: 25, dueDay: 5));
+    for (final (amount, invoice) in [
+      (10000, DateTime.utc(2026, 11)),
+      (4000, DateTime.utc(2026, 12))
+    ]) {
+      await cards.createPurchase(TransactionDraft(
+          description: 'Compra',
+          type: TransactionType.expense,
+          amountMinor: amount,
+          date: DateTime.utc(2026, 10, 10),
+          isEffective: true,
+          accountId: bank.id,
+          cardId: card,
+          cardInvoiceMonth: invoice));
+    }
+    final last = (await cards.invoices(card))
+        .reduce((a, b) => a.dueAt.isAfter(b.dueAt) ? a : b);
+    final summary =
+        (await SqliteDashboardRepository(db, asOf: DateTime.utc(2026, 10, 15))
+                .load(DateTime.utc(last.dueAt.year, last.dueAt.month)))
+            .currencies
+            .singleWhere((c) => c.currencyCode == 'BRL')
+            .balanceDetails!;
+    expect(summary.monthPendingInvoicesMinor, 4000);
+    expect(summary.pendingInvoicesMinor, 14000);
+  });
+
   test('future scheduled expense stays pending until its effective day',
       () async {
     final due = DateTime.utc(2026, 11, 6);

@@ -74,6 +74,28 @@ Future<Map<String, BalanceDetails>> loadBalanceDetails(
     FROM credit_cards c JOIN accounts a ON a.id=c.payment_account_id
     WHERE a.deleted_at IS NULL AND a.include_in_balance=1 AND c.deleted_at IS NULL GROUP BY a.currency_code''',
       [end, end]);
+  // Meses futuros: "a receber" e "a pagar" só com vencimento no próprio mês.
+  final today = DateTime.utc(asOf.year, asOf.month).millisecondsSinceEpoch;
+  final future = start > today;
+  if (future) {
+    await collect(
+        '''SELECT a.currency_code,'month_'||t.type AS kind,SUM(t.planned_amount_minor) AS amount
+      FROM transaction_events t JOIN accounts a ON a.id=t.account_id
+      WHERE a.deleted_at IS NULL AND a.include_in_balance=1 AND t.deleted_at IS NULL AND t.ignore_balance=0
+        AND (t.effective_at IS NULL OR t.effective_at>=?)
+        AND COALESCE(t.effective_at,t.due_at)>=? AND COALESCE(t.effective_at,t.due_at)<?
+      GROUP BY a.currency_code,t.type''', [realizedEnd, start, end]);
+    await collect('''SELECT a.currency_code,'month_invoices' AS kind,SUM(MAX(0,
+        COALESCE((SELECT SUM(e.amount_minor) FROM card_entries e
+          WHERE e.invoice_id=i.id AND e.deleted_at IS NULL),0)
+        -COALESCE((SELECT SUM(p.amount_minor) FROM card_payments p
+          WHERE p.invoice_id=i.id AND p.deleted_at IS NULL AND p.effective_at<?),0))) AS amount
+      FROM card_invoices i JOIN credit_cards c ON c.id=i.card_id
+      JOIN accounts a ON a.id=c.payment_account_id
+      WHERE a.deleted_at IS NULL AND a.include_in_balance=1 AND c.deleted_at IS NULL
+        AND i.due_at>=? AND i.due_at<? GROUP BY a.currency_code''',
+        [realizedEnd, start, end]);
+  }
   final result = <String, BalanceDetails>{};
   for (final c in snapshot.consolidated) {
     final v = values[c.currencyCode] ?? {};
@@ -88,7 +110,10 @@ Future<Map<String, BalanceDetails>> loadBalanceDetails(
         pendingExpenseMinor: v['pending_expense'] ?? 0,
         pendingTransferInMinor: v['pending_transfer_in'] ?? 0,
         pendingTransferOutMinor: v['pending_transfer_out'] ?? 0,
-        pendingInvoicesMinor: v['pending_invoices'] ?? 0);
+        pendingInvoicesMinor: v['pending_invoices'] ?? 0,
+        monthPendingIncomeMinor: future ? v['month_income'] ?? 0 : null,
+        monthPendingExpenseMinor: future ? v['month_expense'] ?? 0 : null,
+        monthPendingInvoicesMinor: future ? v['month_invoices'] ?? 0 : null);
     assert(details.currentMinor == c.currentMinor,
         'Composição do saldo efetivado divergente');
     assert(details.projectedMinor == c.projectedMinor,

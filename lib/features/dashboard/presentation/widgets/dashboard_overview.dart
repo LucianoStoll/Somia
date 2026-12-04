@@ -301,13 +301,13 @@ class _SummaryMetricsState extends State<SummaryMetrics> {
                       ])))),
       const SizedBox(height: SomiaSpace.md),
       pair(
-          pending('A receber', money(d?.pendingIncomeMinor ?? 0, '+ '),
+          pending('A receber', money(d?.monthPendingIncomeMinor ?? 0, '+ '),
               t.income, AppRoutes.incomePath, 'income'),
           pending(
               'A pagar',
               money(
-                  (d?.pendingExpenseMinor ?? 0) +
-                      (d?.pendingInvoicesMinor ?? 0),
+                  (d?.monthPendingExpenseMinor ?? 0) +
+                      (d?.monthPendingInvoicesMinor ?? 0),
                   '− '),
               t.ink,
               AppRoutes.expensesPath,
