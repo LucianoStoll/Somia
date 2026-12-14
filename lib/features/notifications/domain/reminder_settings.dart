@@ -10,6 +10,7 @@ class ReminderSettings {
     this.incomes = true,
     this.transfers = true,
     this.overdue = true,
+    this.budgets = true,
     this.leadDays = 1,
     this.hour = 8,
     this.minute = 0,
@@ -27,6 +28,9 @@ class ReminderSettings {
   /// Aviso diário de contas e faturas vencidas, por até 7 dias.
   final bool overdue;
 
+  /// Alerta na hora ao chegar a 80% e ao passar do limite de um orçamento.
+  final bool budgets;
+
   /// Dias de antecedência do aviso extra; 0 avisa só no dia.
   final int leadDays;
   final int hour, minute;
@@ -38,6 +42,7 @@ class ReminderSettings {
     bool? incomes,
     bool? transfers,
     bool? overdue,
+    bool? budgets,
     int? leadDays,
     int? hour,
     int? minute,
@@ -50,6 +55,7 @@ class ReminderSettings {
         incomes: incomes ?? this.incomes,
         transfers: transfers ?? this.transfers,
         overdue: overdue ?? this.overdue,
+        budgets: budgets ?? this.budgets,
         leadDays: leadDays ?? this.leadDays,
         hour: hour ?? this.hour,
         minute: minute ?? this.minute,
@@ -63,6 +69,7 @@ class ReminderSettings {
         'incomes': incomes,
         'transfers': transfers,
         'overdue': overdue,
+        'budgets': budgets,
         'leadDays': leadDays,
         'hour': hour,
         'minute': minute,
@@ -86,6 +93,7 @@ class ReminderSettings {
       incomes: flag('incomes', d.incomes),
       transfers: flag('transfers', d.transfers),
       overdue: flag('overdue', d.overdue),
+      budgets: flag('budgets', d.budgets),
       leadDays: number('leadDays', d.leadDays, leadOptions.contains),
       hour: number('hour', d.hour, (v) => v >= 0 && v < 24),
       minute: number('minute', d.minute, (v) => v >= 0 && v < 60),
@@ -102,6 +110,7 @@ class ReminderSettings {
       other.incomes == incomes &&
       other.transfers == transfers &&
       other.overdue == overdue &&
+      other.budgets == budgets &&
       other.leadDays == leadDays &&
       other.hour == hour &&
       other.minute == minute &&
@@ -109,5 +118,5 @@ class ReminderSettings {
 
   @override
   int get hashCode => Object.hash(enabled, expenses, invoices, incomes,
-      transfers, overdue, leadDays, hour, minute, hideValues);
+      transfers, overdue, budgets, leadDays, hour, minute, hideValues);
 }

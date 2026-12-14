@@ -57,7 +57,7 @@ agenda os avisos, sem servidor e sem enviar dados para fora. Funciona offline.
 
 - Chave geral "Lembretes" (pede a permissão ao ligar).
 - Tipos: Despesas a pagar, Faturas de cartão, Receitas a receber,
-  Transferências agendadas, Lembrar contas vencidas e, na fase 3, Orçamentos.
+  Transferências agendadas, Lembrar contas vencidas e Orçamentos.
 - Antecedência: no dia, 1 dia antes (padrão) ou 3 dias antes.
 - Horário: padrão 8h.
 - Ocultar valores nas notificações.
@@ -70,8 +70,9 @@ agenda os avisos, sem servidor e sem enviar dados para fora. Funciona offline.
 2. Avisos de vencidos, transferências agendadas e a central (sino) no Resumo.
    **Implementada.**
 3. Alertas de orçamento e a ação "Marcar como pago" direto na notificação.
+   **Implementada.**
 
-## Implementação (fases 1 e 2)
+## Implementação
 
 - **Código:** `lib/features/notifications/`.
   - `domain/reminder_planner.dart` monta os avisos (função pura, testada).
@@ -99,3 +100,18 @@ agenda os avisos, sem servidor e sem enviar dados para fora. Funciona offline.
   sino conta o que vence hoje ou venceu, e só aparece no mês atual.
 - **Android:** compileSdk 37, desugaring, receivers de agendamento e de boot, e
   o ícone `ic_stat_somia`.
+- **Alertas de orçamento** (`domain/budget_alerts.dart`): usam o gasto
+  previsto do mês, a mesma conta do Planejamento. Saem na hora, no canal
+  "Orçamentos", ao chegar a 80% e ao passar do limite, uma vez por nível,
+  categoria e mês. Se o orçamento passa direto do limite, sai só esse aviso.
+  Com mais de três alertas de uma vez (por exemplo, ao ligar a opção), sai um
+  aviso único "N orçamentos pedem atenção". Os alertas já exibidos ficam em
+  `somia-notification-alerts.json`, que guarda só o mês atual. A verificação
+  roda junto com o reagendamento, depois de cada alteração na base. Tocar no
+  alerta abre o Planejamento. A central mostra os orçamentos a partir de 80%.
+- **Marcar como pago:** no Android, o resumo do dia com uma só conta e o aviso
+  de uma só conta vencida ganham o botão "Marcar como pago" ("recebido" para
+  receitas, "feita" para transferências). O botão abre o app, efetiva com a
+  data de hoje e mostra uma mensagem com "Desfazer". Antes de efetivar, o app
+  confere se o item ainda está pendente e sem pagamentos vinculados. Faturas
+  não têm o botão, porque o pagamento precisa da conta e do valor.

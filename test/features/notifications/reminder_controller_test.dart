@@ -112,11 +112,11 @@ void main() {
     await c.update(c.settings.copyWith(enabled: false));
     expect(gateway.scheduled, isEmpty);
     expect(c.next, isNull);
-    gateway.onOpen!('card:abc');
+    gateway.onOpen!('card:abc', null);
     expect(c.openRequest.value, '/cards?card=abc');
-    gateway.onOpen!('summary');
+    gateway.onOpen!('summary', null);
     expect(c.openRequest.value, '/alerts');
-    gateway.onOpen!('overdue');
+    gateway.onOpen!('overdue', null);
     expect(c.openRequest.value, '/alerts');
     await c.sendTest();
     expect(gateway.shown.single.$1, 'Aviso de teste do Somia');

@@ -25,6 +25,7 @@ class _FinAppState extends State<FinApp> with WidgetsBindingObserver {
   AutoSyncController? _auto;
   ReminderController? _reminders;
   int _revision = 0;
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
 
   @override
   void initState() {
@@ -41,7 +42,8 @@ class _FinAppState extends State<FinApp> with WidgetsBindingObserver {
     }
     if (getIt.isRegistered<ReminderController>()) {
       _reminders = getIt<ReminderController>()
-        ..openRequest.addListener(_openReminder);
+        ..openRequest.addListener(_openReminder)
+        ..notice.addListener(_showReminderNotice);
       _reminders!.start(
           changes: getIt.isRegistered<AppDatabase>()
               ? getIt<AppDatabase>().financialChanges
@@ -55,6 +57,23 @@ class _FinAppState extends State<FinApp> with WidgetsBindingObserver {
     if (route == null) return;
     _reminders!.openRequest.value = null;
     if (!(_manager?.restoring ?? false)) appRouter.go(route);
+  }
+
+  /// Resultado de "Marcar como pago" vindo da notificação, com "Desfazer".
+  void _showReminderNotice() {
+    final notice = _reminders?.notice.value;
+    if (notice == null) return;
+    _reminders!.notice.value = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _messenger.currentState?.showSnackBar(SnackBar(
+        content: Text(notice.text),
+        duration: const Duration(seconds: 6),
+        action: notice.undo == null
+            ? null
+            : SnackBarAction(
+                label: 'Desfazer', onPressed: () => notice.undo!()),
+      ));
+    });
   }
 
   @override
@@ -115,6 +134,7 @@ class _FinAppState extends State<FinApp> with WidgetsBindingObserver {
     _theme.removeListener(_themeChanged);
     _manager?.removeListener(_databaseChanged);
     _reminders?.openRequest.removeListener(_openReminder);
+    _reminders?.notice.removeListener(_showReminderNotice);
     super.dispose();
   }
 
@@ -128,6 +148,7 @@ class _FinAppState extends State<FinApp> with WidgetsBindingObserver {
     final app = MaterialApp.router(
       key: ValueKey(_revision),
       title: 'Somia',
+      scaffoldMessengerKey: _messenger,
       debugShowCheckedModeBanner: false,
       darkTheme: AppTheme.dark,
       theme: AppTheme.light,

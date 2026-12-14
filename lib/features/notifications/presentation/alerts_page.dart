@@ -10,15 +10,19 @@ import '../../../core/widgets/effectuation_date_dialog.dart';
 import '../../transactions/domain/transactions_repository.dart';
 import '../../transfers/domain/transfers_repository.dart';
 import '../data/reminder_controller.dart';
+import '../domain/budget_alerts.dart';
 import '../domain/reminder_planner.dart';
 
 /// Central de avisos (protótipo P-60): vencidas, hoje, amanhã e o resumo
 /// dos próximos dias, com efetivação direta.
 class AlertsPage extends StatefulWidget {
-  const AlertsPage({super.key, this.loader, this.clock});
+  const AlertsPage({super.key, this.loader, this.budgetLoader, this.clock});
 
   /// Nos testes, uma fonte fixa; no app, a base local.
   final DueItemsLoader? loader;
+
+  /// Orçamentos do mês; sem fonte própria nos testes, a seção não aparece.
+  final BudgetUsageLoader? budgetLoader;
   final DateTime Function()? clock;
 
   @override
@@ -27,6 +31,7 @@ class AlertsPage extends StatefulWidget {
 
 class _AlertsPageState extends State<AlertsPage> {
   List<DueItem>? _items;
+  List<BudgetUsage> _budgets = const [];
   String? _error;
   final _busy = <String>{};
 
@@ -43,8 +48,25 @@ class _AlertsPageState extends State<AlertsPage> {
     try {
       final loader = widget.loader ??
           dueItemsFromDatabase(getIt<AppDatabase>(), clock: widget.clock);
+      final budgetLoader = widget.budgetLoader ??
+          (widget.loader == null
+              ? budgetUsageFromDatabase(getIt<AppDatabase>(),
+                  clock: widget.clock)
+              : null);
       final items = await loader(_today.add(const Duration(days: 7)));
-      if (mounted) setState(() => _items = items);
+      final budgets = budgetLoader == null
+          ? const <BudgetUsage>[]
+          : ((await budgetLoader(DateTime(_today.year, _today.month)))
+              .where((b) => b.limitMinor > 0 && b.warning)
+              .toList()
+            ..sort((a, b) => (b.spentMinor * a.limitMinor)
+                .compareTo(a.spentMinor * b.limitMinor)));
+      if (mounted) {
+        setState(() {
+          _items = items;
+          _budgets = budgets;
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _error = 'Não foi possível carregar.');
     }
@@ -137,7 +159,10 @@ class _AlertsPageState extends State<AlertsPage> {
     final t = context.somia;
     return [
       _Hero(today: today, todays: todays, overdue: overdue.length),
-      if (overdue.isEmpty && todays.isEmpty && tomorrows.isEmpty)
+      if (overdue.isEmpty &&
+          todays.isEmpty &&
+          tomorrows.isEmpty &&
+          _budgets.isEmpty)
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 24, 8, 0),
           child: Text('Tudo em dia. Nada vencido nem vencendo até amanhã.',
@@ -163,6 +188,12 @@ class _AlertsPageState extends State<AlertsPage> {
             key: const ValueKey('alerts-tomorrow'),
             title: 'Amanhã',
             children: [for (final i in tomorrows) _row(i, action: false)]),
+      if (_budgets.isNotEmpty)
+        _Section(
+          key: const ValueKey('alerts-budgets'),
+          title: 'Orçamentos de ${_Hero._months[today.month - 1]}',
+          children: [for (final b in _budgets) _budgetRow(b)],
+        ),
       if (later.isNotEmpty)
         Padding(
           padding: const EdgeInsets.only(top: 16),
@@ -225,6 +256,55 @@ class _AlertsPageState extends State<AlertsPage> {
       if (receive.isNotEmpty) sum(receive, '+'),
       if (pay.isEmpty && receive.isEmpty) 'só transferências',
     ].join(' · ');
+  }
+
+  Widget _budgetRow(BudgetUsage budget) {
+    final t = context.somia;
+    final color = budget.over ? t.expense : t.accent;
+    final ratio = (budget.spentMinor / budget.limitMinor).clamp(0.0, 1.0);
+    return InkWell(
+      key: ValueKey('alert-budget-${budget.currency}-${budget.categoryId}'),
+      onTap: () => context.go(AppRoutes.planningPath),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Expanded(
+              child: Text(budget.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 15, fontWeight: FontWeight.w600)),
+            ),
+            Text('${budget.percent}%',
+                style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: budget.over ? t.expense : t.ink)),
+          ]),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: ratio,
+              minHeight: 8,
+              color: color,
+              backgroundColor: t.outline,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+              budget.over
+                  ? 'Passou do limite em '
+                      '${money(budget.spentMinor - budget.limitMinor, budget.currency)}'
+                  : 'Restam '
+                      '${money(budget.limitMinor - budget.spentMinor, budget.currency)}'
+                      ' até o limite',
+              style: TextStyle(
+                  fontSize: 12, color: budget.over ? t.expense : t.muted)),
+        ]),
+      ),
+    );
   }
 
   Widget _row(DueItem item, {bool overdue = false, bool action = true}) {

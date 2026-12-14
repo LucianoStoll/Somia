@@ -1,6 +1,7 @@
 import 'package:finapp/core/di/injection.dart';
 import 'package:finapp/core/theme/app_theme.dart';
 import 'package:finapp/features/dashboard/domain/entities/dashboard_summary.dart';
+import 'package:finapp/features/notifications/domain/budget_alerts.dart';
 import 'package:finapp/features/notifications/domain/reminder_planner.dart';
 import 'package:finapp/features/notifications/presentation/alerts_bell.dart';
 import 'package:finapp/features/notifications/presentation/alerts_page.dart';
@@ -112,6 +113,37 @@ void main() {
     expect(
         tester.widget<Text>(find.byKey(const ValueKey('alerts-headline'))).data,
         'Nada vence hoje');
+  });
+
+  testWidgets('orçamentos acima de 80% aparecem na central', (tester) async {
+    BudgetUsage usage(String name, int limit, int spent) => BudgetUsage(
+        categoryId: name,
+        name: name,
+        currency: 'BRL',
+        limitMinor: limit,
+        spentMinor: spent);
+    await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.dark,
+        home: AlertsPage(
+            loader: (_) async => const [],
+            budgetLoader: (month) async {
+              expect(month, DateTime(today.year, today.month));
+              return [
+                usage('Lazer', 90000, 78010),
+                usage('Mercado', 100000, 10000),
+                usage('Alimentação', 100000, 112000),
+              ];
+            })));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('alerts-empty')), findsNothing);
+    final section = find.byKey(const ValueKey('alerts-budgets'));
+    expect(find.descendant(of: section, matching: find.text('Mercado')),
+        findsNothing);
+    expect(find.text('Passou do limite em R\$ 120,00'), findsOneWidget);
+    expect(find.text('Restam R\$ 119,90 até o limite'), findsOneWidget);
+    // O mais estourado vem primeiro.
+    expect(tester.getTopLeft(find.text('Alimentação')).dy,
+        lessThan(tester.getTopLeft(find.text('Lazer')).dy));
   });
 
   test('sino conta o que vence hoje ou venceu, só no mês atual', () {

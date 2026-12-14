@@ -8,8 +8,9 @@ import '../domain/reminder_planner.dart';
 /// Acesso às notificações do sistema; nos testes, uma versão em memória.
 abstract class NotificationGateway {
   /// [onOpen] recebe o payload quando o usuário toca num aviso, inclusive
-  /// quando o toque abriu o app.
-  Future<void> initialize(void Function(String? payload) onOpen);
+  /// quando o toque abriu o app; [action] é o botão tocado, se houver.
+  Future<void> initialize(
+      void Function(String? payload, String? action) onOpen);
 
   /// `null` quando o sistema não informa (Windows).
   Future<bool?> permissionGranted();
@@ -18,6 +19,27 @@ abstract class NotificationGateway {
   /// Troca todos os avisos agendados por [reminders].
   Future<void> replace(List<PlannedReminder> reminders);
   Future<void> showNow(String title, String body);
+
+  /// Exibe na hora um alerta de orçamento, que abre o Planejamento.
+  Future<void> showAlert(int id, String title, String body);
+}
+
+/// Id do botão "Marcar como pago" nas notificações.
+const settleActionId = 'settle';
+
+/// O payload leva o alvo da ação junto: `summary|transaction:<id>`.
+String encodeReminderPayload(PlannedReminder reminder) =>
+    reminder.settle == null
+        ? reminder.payload
+        : '${reminder.payload}|${reminder.settle}';
+
+/// Separa o payload gravado em (destino, alvo da ação).
+(String?, String?) decodeReminderPayload(String? payload) {
+  if (payload == null) return (null, null);
+  final split = payload.indexOf('|');
+  return split < 0
+      ? (payload, null)
+      : (payload.substring(0, split), payload.substring(split + 1));
 }
 
 class LocalNotificationGateway implements NotificationGateway {
@@ -37,13 +59,48 @@ class LocalNotificationGateway implements NotificationGateway {
     ),
     windows: WindowsNotificationDetails(),
   );
+  static const _budgetDetails = NotificationDetails(
+    android: AndroidNotificationDetails(
+      'somia_budget',
+      'Orçamentos',
+      channelDescription: 'Alertas de 80% e de limite dos orçamentos',
+      importance: Importance.defaultImportance,
+      priority: Priority.defaultPriority,
+      styleInformation: BigTextStyleInformation(''),
+    ),
+    windows: WindowsNotificationDetails(),
+  );
+
+  /// Com ação, o botão abre o app, que efetiva e oferece "Desfazer".
+  static NotificationDetails _detailsFor(PlannedReminder reminder) =>
+      reminder.settleLabel == null
+          ? _details
+          : NotificationDetails(
+              android: AndroidNotificationDetails(
+                'somia_due',
+                'Vencimentos',
+                channelDescription: 'Lembretes de contas, receitas e faturas',
+                importance: Importance.defaultImportance,
+                priority: Priority.defaultPriority,
+                styleInformation: const BigTextStyleInformation(''),
+                actions: [
+                  AndroidNotificationAction(
+                    settleActionId,
+                    reminder.settleLabel!,
+                    showsUserInterface: true,
+                  ),
+                ],
+              ),
+              windows: const WindowsNotificationDetails(),
+            );
 
   AndroidFlutterLocalNotificationsPlugin? get _android =>
       _plugin.resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin>();
 
   @override
-  Future<void> initialize(void Function(String? payload) onOpen) async {
+  Future<void> initialize(
+      void Function(String? payload, String? action) onOpen) async {
     await _plugin.initialize(
       settings: const InitializationSettings(
         android: AndroidInitializationSettings('ic_stat_somia'),
@@ -54,11 +111,13 @@ class LocalNotificationGateway implements NotificationGateway {
           groupName: 'somia',
         ),
       ),
-      onDidReceiveNotificationResponse: (response) => onOpen(response.payload),
+      onDidReceiveNotificationResponse: (response) =>
+          onOpen(response.payload, response.actionId),
     );
     final launch = await _plugin.getNotificationAppLaunchDetails();
     if (launch?.didNotificationLaunchApp ?? false) {
-      onOpen(launch!.notificationResponse?.payload);
+      final response = launch!.notificationResponse;
+      onOpen(response?.payload, response?.actionId);
     }
   }
 
@@ -84,11 +143,11 @@ class LocalNotificationGateway implements NotificationGateway {
       await _plugin.zonedSchedule(
         id: reminder.id,
         scheduledDate: tz.TZDateTime.from(reminder.at, tz.UTC),
-        notificationDetails: _details,
+        notificationDetails: _detailsFor(reminder),
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
         title: reminder.title,
         body: reminder.body,
-        payload: reminder.payload,
+        payload: encodeReminderPayload(reminder),
       );
     }
   }
@@ -100,6 +159,14 @@ class LocalNotificationGateway implements NotificationGateway {
       body: body,
       notificationDetails: _details,
       payload: 'summary');
+
+  @override
+  Future<void> showAlert(int id, String title, String body) => _plugin.show(
+      id: id,
+      title: title,
+      body: body,
+      notificationDetails: _budgetDetails,
+      payload: 'planning');
 }
 
 /// Versão em memória para testes e plataformas sem notificações.
@@ -109,11 +176,13 @@ class MemoryNotificationGateway implements NotificationGateway {
   bool grantOnRequest;
   List<PlannedReminder> scheduled = const [];
   final shown = <(String, String)>[];
+  final alerts = <(int, String, String)>[];
   int requests = 0;
-  void Function(String? payload)? onOpen;
+  void Function(String? payload, String? action)? onOpen;
 
   @override
-  Future<void> initialize(void Function(String? payload) onOpen) async =>
+  Future<void> initialize(
+          void Function(String? payload, String? action) onOpen) async =>
       this.onOpen = onOpen;
   @override
   Future<bool?> permissionGranted() async => granted;
@@ -130,4 +199,7 @@ class MemoryNotificationGateway implements NotificationGateway {
   @override
   Future<void> showNow(String title, String body) async =>
       shown.add((title, body));
+  @override
+  Future<void> showAlert(int id, String title, String body) async =>
+      alerts.add((id, title, body));
 }

@@ -37,10 +37,19 @@ class PlannedReminder {
     required this.title,
     required this.body,
     required this.payload,
+    this.settle,
+    this.settleLabel,
   });
   final int id;
   final DateTime at;
   final String title, body;
+
+  /// Lançamento que a ação da notificação efetiva: `transaction:<id>` ou
+  /// `transfer:<id>`. Só existe quando o aviso trata de um único item.
+  final String? settle;
+
+  /// Texto do botão: "Marcar como pago", "recebido" ou "feita".
+  final String? settleLabel;
 
   /// `summary` e `overdue` abrem a central de avisos; `card:<id>` abre a
   /// fatura do cartão.
@@ -100,12 +109,16 @@ List<PlannedReminder> planReminders({
         lead,
         settings.hideValues);
     if (summary != null) {
+      final single = today.where((i) => i.kind != DueKind.invoice).toList();
+      final target = single.length == 1 ? _settleTarget(single.single) : null;
       result.add(PlannedReminder(
           id: base,
           at: at,
           title: summary.$1,
           body: summary.$2,
-          payload: 'summary'));
+          payload: 'summary',
+          settle: target?.$1,
+          settleLabel: target?.$2));
     }
     var slot = 1;
     for (final (invoices, label) in [
@@ -143,6 +156,8 @@ List<PlannedReminder> planReminders({
               ? hiddenReminderBody
               : '${_names(list)} · ${_sum(list, '−')}',
           payload: 'overdue',
+          settle: list.length == 1 ? _settleTarget(list.single)?.$1 : null,
+          settleLabel: list.length == 1 ? _settleTarget(list.single)?.$2 : null,
         ));
       }
     }
@@ -150,6 +165,18 @@ List<PlannedReminder> planReminders({
   result.sort((a, b) =>
       a.at.compareTo(b.at) != 0 ? a.at.compareTo(b.at) : a.id.compareTo(b.id));
   return result;
+}
+
+/// Alvo e texto da ação de efetivar; faturas e itens sem efetivação direta
+/// (com vínculos ou pagamentos parciais) não têm ação.
+(String, String)? _settleTarget(DueItem item) {
+  if (!item.canSettle) return null;
+  return switch (item.kind) {
+    DueKind.expense => ('transaction:${item.id}', 'Marcar como pago'),
+    DueKind.income => ('transaction:${item.id}', 'Marcar como recebido'),
+    DueKind.transfer => ('transfer:${item.id}', 'Marcar como feita'),
+    DueKind.invoice => null,
+  };
 }
 
 String _sum(List<DueItem> items, String sign) {

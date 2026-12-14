@@ -5,12 +5,95 @@ import 'package:flutter/foundation.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../dashboard/data/sqlite_dashboard_repository.dart';
+import '../../planning/data/planning_repository.dart';
+import '../../transactions/domain/transactions_repository.dart';
+import '../../transfers/domain/transfers_repository.dart';
+import '../domain/budget_alerts.dart';
 import '../domain/reminder_planner.dart';
 import '../domain/reminder_settings.dart';
 import 'notification_gateway.dart';
 import 'reminder_settings_store.dart';
 
 typedef DueItemsLoader = Future<List<DueItem>> Function(DateTime through);
+typedef BudgetUsageLoader = Future<List<BudgetUsage>> Function(DateTime month);
+
+/// Orçamentos do mês com o gasto previsto, pela mesma conta do Planejamento.
+BudgetUsageLoader budgetUsageFromDatabase(AppDatabase db,
+        {DateTime Function()? clock}) =>
+    (month) async => [
+          for (final budget
+              in await PlanningRepository(db, now: clock).budgets(month))
+            BudgetUsage(
+              categoryId: budget.categoryId,
+              name: budget.name,
+              currency: budget.currency,
+              limitMinor: budget.amount,
+              spentMinor: budget.projected,
+            ),
+        ];
+
+/// Efetiva o lançamento escolhido no botão da notificação.
+abstract class ReminderSettler {
+  /// Devolve a mensagem de confirmação, ou `null` se o item já não está
+  /// pendente (efetivado, excluído ou com pagamentos vinculados).
+  Future<String?> settle(String target, DateTime date);
+  Future<void> undo(String target);
+}
+
+class DatabaseReminderSettler implements ReminderSettler {
+  DatabaseReminderSettler(this.db,
+      {required this.transactions, required this.transfers});
+  final AppDatabase db;
+  final TransactionsRepository Function() transactions;
+  final TransfersRepository Function() transfers;
+
+  @override
+  Future<String?> settle(String target, DateTime date) async {
+    final (kind, id) = _split(target);
+    final day = DateTime.utc(date.year, date.month, date.day);
+    if (kind == 'transfer') {
+      final row = await db.customSelect(
+          'SELECT description FROM transfers WHERE id=? AND deleted_at IS NULL '
+          'AND effective_at IS NULL',
+          variables: [Variable.withString(id)]).getSingleOrNull();
+      if (row == null) return null;
+      await transfers().setEffective(id, effective: true, effectiveDate: day);
+      final name = row.read<String>('description').trim();
+      return '${name.isEmpty ? 'Transferência' : name} marcada como feita';
+    }
+    final row = await db.customSelect('''
+        SELECT description, type FROM transaction_events t
+        WHERE t.id = ? AND t.deleted_at IS NULL AND t.effective_at IS NULL
+          AND t.id NOT LIKE 'settlement:%'
+          AND NOT EXISTS(SELECT 1 FROM transaction_settlements s
+            WHERE s.transaction_id = t.id AND s.deleted_at IS NULL)
+        ''', variables: [Variable.withString(id)]).getSingleOrNull();
+    if (row == null) return null;
+    await transactions().setEffective(id, effective: true, effectiveDate: day);
+    return '${row.read<String>('description')} marcado como '
+        '${row.read<String>('type') == 'income' ? 'recebido' : 'pago'}';
+  }
+
+  @override
+  Future<void> undo(String target) {
+    final (kind, id) = _split(target);
+    return kind == 'transfer'
+        ? transfers().setEffective(id, effective: false)
+        : transactions().setEffective(id, effective: false);
+  }
+
+  static (String, String) _split(String target) {
+    final split = target.indexOf(':');
+    return (target.substring(0, split), target.substring(split + 1));
+  }
+}
+
+/// Mensagem mostrada no app depois de uma ação vinda da notificação.
+class ReminderNotice {
+  const ReminderNotice(this.text, {this.undo});
+  final String text;
+  final Future<void> Function()? undo;
+}
 
 /// Pendências, faturas em aberto e transferências agendadas até [through],
 /// inclusive as atrasadas. Lançamentos e faturas seguem a regra do
@@ -96,6 +179,9 @@ class ReminderController extends ChangeNotifier {
     required this.store,
     required this.gateway,
     required this.loadDue,
+    this.loadBudgets,
+    this.sentAlerts,
+    this.settler,
     DateTime Function()? clock,
     this.debounce = const Duration(seconds: 2),
     this.horizonDays = 30,
@@ -104,6 +190,9 @@ class ReminderController extends ChangeNotifier {
   final ReminderSettingsStore store;
   final NotificationGateway gateway;
   final DueItemsLoader loadDue;
+  final BudgetUsageLoader? loadBudgets;
+  final SentAlertsStore? sentAlerts;
+  final ReminderSettler? settler;
   final DateTime Function() clock;
   final Duration debounce;
   final int horizonDays;
@@ -119,6 +208,10 @@ class ReminderController extends ChangeNotifier {
 
   /// Rota pedida pelo toque num aviso; o app navega e limpa.
   final ValueNotifier<String?> openRequest = ValueNotifier(null);
+
+  /// Resultado de "Marcar como pago"; o app mostra e limpa.
+  final ValueNotifier<ReminderNotice?> notice = ValueNotifier(null);
+  Set<String>? _sent;
 
   StreamSubscription<void>? _changes;
   Timer? _timer;
@@ -138,12 +231,37 @@ class ReminderController extends ChangeNotifier {
     await reschedule();
   }
 
-  void _opened(String? payload) {
+  void _opened(String? raw, String? action) {
+    final (payload, target) = decodeReminderPayload(raw);
+    if (action == settleActionId && target != null) {
+      openRequest.value = '/alerts';
+      unawaited(settle(target));
+      return;
+    }
     openRequest.value = switch (payload) {
       final String p when p.startsWith('card:') =>
         '/cards?card=${Uri.encodeQueryComponent(p.substring(5))}',
+      'planning' => '/planning',
       _ => '/alerts',
     };
+  }
+
+  /// Efetiva pelo botão da notificação, na data de hoje.
+  Future<void> settle(String target) async {
+    final settler = this.settler;
+    if (settler == null) return;
+    try {
+      final text = await settler.settle(target, clock());
+      if (_disposed) return;
+      notice.value = text == null
+          ? const ReminderNotice('Esse lançamento já não está pendente.')
+          : ReminderNotice('$text.', undo: () => settler.undo(target));
+    } catch (_) {
+      if (!_disposed) {
+        notice.value = const ReminderNotice(
+            'Não foi possível efetivar. Abra o lançamento para conferir.');
+      }
+    }
   }
 
   /// Agrupa alterações seguidas num único reagendamento.
@@ -183,10 +301,49 @@ class ReminderController extends ChangeNotifier {
       next = plan.isEmpty ? null : plan.first;
       scheduledCount = plan.length;
       error = null;
+      try {
+        await _checkBudgets(now);
+      } catch (_) {
+        // Um alerta de orçamento perdido não impede os lembretes.
+      }
     } catch (e) {
       error = 'Não foi possível agendar os lembretes.';
     }
     if (!_disposed) notifyListeners();
+  }
+
+  /// Alertas de orçamento do mês: na hora, uma vez por nível e categoria.
+  Future<void> _checkBudgets(DateTime now) async {
+    final loader = loadBudgets, store = sentAlerts;
+    if (loader == null || store == null) return;
+    if (!settings.enabled || !settings.budgets || permission == false) return;
+    final month = DateTime(now.year, now.month);
+    final prefix = '${budgetMonthKey(month)}:';
+    final sent = _sent ??= await store.load();
+    final alerts = budgetAlerts(
+        usages: await loader(month),
+        month: month,
+        sent: sent,
+        hideValues: settings.hideValues);
+    final stale = sent.where((k) => !k.startsWith(prefix)).toList();
+    if (alerts.isEmpty && stale.isEmpty) return;
+    if (alerts.length > 3) {
+      // Ao ligar os alertas com vários orçamentos estourados, um aviso só.
+      await gateway.showAlert(
+          budgetAlertId('${prefix}group'),
+          '${alerts.length} orçamentos pedem atenção',
+          settings.hideValues
+              ? hiddenReminderBody
+              : 'Toque para ver no Planejamento');
+    } else {
+      for (final alert in alerts) {
+        await gateway.showAlert(alert.id, alert.title, alert.body);
+      }
+    }
+    sent
+      ..removeAll(stale)
+      ..addAll([for (final alert in alerts) ...alert.keys]);
+    await store.save(sent);
   }
 
   /// Salva as preferências. Ao ligar os lembretes, pede a permissão do
@@ -221,6 +378,7 @@ class ReminderController extends ChangeNotifier {
     _timer?.cancel();
     unawaited(_changes?.cancel());
     openRequest.dispose();
+    notice.dispose();
     super.dispose();
   }
 }

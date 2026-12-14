@@ -114,7 +114,13 @@ Future<void> configureDependencies(AppEnvironment environment) async {
             store: FileReminderSettingsStore(
                 File('${support.path}/somia-notifications.json')),
             gateway: LocalNotificationGateway(),
-            loadDue: dueItemsFromDatabase(database)),
+            loadDue: dueItemsFromDatabase(database),
+            loadBudgets: budgetUsageFromDatabase(database),
+            sentAlerts: FileSentAlertsStore(
+                File('${support.path}/somia-notification-alerts.json')),
+            settler: DatabaseReminderSettler(database,
+                transactions: () => getIt<TransactionsRepository>(),
+                transfers: () => getIt<TransfersRepository>())),
         dispose: (controller) => controller.dispose());
   }
   getIt.registerLazySingleton<AccountStatementRepository>(

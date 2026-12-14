@@ -204,6 +204,16 @@ class _Content extends StatelessWidget {
               divider: true,
               onChanged:
                   on ? (v) => _set(context, s.copyWith(overdue: v)) : null),
+          _TypeRow(
+              keyName: 'budgets',
+              icon: Icons.donut_large_outlined,
+              color: t.accent,
+              label: 'Orçamentos',
+              sub: 'Ao chegar a 80% e ao passar do limite',
+              value: s.budgets,
+              divider: true,
+              onChanged:
+                  on ? (v) => _set(context, s.copyWith(budgets: v)) : null),
         ]),
         _Heading('Quando avisar'),
         _Card(children: [
@@ -296,8 +306,9 @@ class _Content extends StatelessWidget {
               'Os lembretes são agendados neste aparelho e funcionam sem '
               'internet. São atualizados ao abrir o app, ao salvar e após cada '
               'sincronização. Tocar num aviso abre a central de avisos ou a '
-              'fatura do cartão. Alertas de orçamento chegam numa próxima '
-              'versão.',
+              'fatura do cartão. Quando o aviso trata de uma só conta, o botão '
+              '"Marcar como pago" efetiva com a data de hoje. Os alertas de '
+              'orçamento saem na hora, uma vez por mês em cada nível.',
               style: TextStyle(fontSize: 13, height: 1.5, color: t.muted)),
         ),
       ],
