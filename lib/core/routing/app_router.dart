@@ -1,5 +1,6 @@
 import '../../features/analysis/presentation/expense_analysis_page.dart';
 import '../../features/transactions/presentation/trash_page.dart';
+import '../../features/notifications/presentation/alerts_page.dart';
 import '../../features/planning/presentation/planning_page.dart';
 import '../../features/reimbursements/presentation/reimbursements_page.dart';
 import '../../features/debts/presentation/debts_page.dart';
@@ -25,6 +26,7 @@ import 'sync_navigation_guard.dart';
 abstract final class AppRoutes {
   static const analysisPath = '/analysis';
   static const trashPath = '/trash';
+  static const alertsPath = '/alerts';
   static const dashboard = 'dashboard';
   static const dashboardPath = '/';
   static const investments = 'investments';
@@ -73,6 +75,9 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.dashboardPath}) {
             GoRoute(
                 path: AppRoutes.trashPath,
                 builder: (context, state) => const TrashPage()),
+            GoRoute(
+                path: AppRoutes.alertsPath,
+                builder: (context, state) => const AlertsPage()),
             GoRoute(
                 path: AppRoutes.planningPath,
                 builder: (context, state) => const PlanningPage()),

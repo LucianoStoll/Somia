@@ -15,6 +15,8 @@ import 'package:finapp/features/notifications/domain/reminder_settings.dart';
 import 'package:finapp/features/notifications/presentation/notifications_panel.dart';
 import 'package:finapp/features/transactions/data/sqlite_transactions_repository.dart';
 import 'package:finapp/features/transactions/domain/financial_transaction.dart';
+import 'package:finapp/features/transfers/data/sqlite_transfers_repository.dart';
+import 'package:finapp/features/transfers/domain/transfer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -52,7 +54,9 @@ void main() {
     await c.start();
     expect(gateway.scheduled, isEmpty);
     expect(c.permission, isFalse);
-    expect(await c.update(const ReminderSettings(enabled: true)), isTrue);
+    expect(
+        await c.update(const ReminderSettings(enabled: true, overdue: false)),
+        isTrue);
     expect(gateway.requests, 1);
     expect(c.permission, isTrue);
     expect(store.value.enabled, isTrue);
@@ -111,7 +115,9 @@ void main() {
     gateway.onOpen!('card:abc');
     expect(c.openRequest.value, '/cards?card=abc');
     gateway.onOpen!('summary');
-    expect(c.openRequest.value, '/');
+    expect(c.openRequest.value, '/alerts');
+    gateway.onOpen!('overdue');
+    expect(c.openRequest.value, '/alerts');
     await c.sendTest();
     expect(gateway.shown.single.$1, 'Aviso de teste do Somia');
     c.dispose();
@@ -154,12 +160,39 @@ void main() {
         accountId: bank.id,
         cardId: card,
         cardInvoiceMonth: DateTime.utc(2027, 1)));
-    final items = await dueItemsFromDatabase(db)(DateTime(2027, 2, 28));
+    final savings = await SqliteAccountsRepository(db).create(
+        const AccountDraft(
+            name: 'Reserva',
+            type: AccountType.savings,
+            currencyCode: 'BRL',
+            initialBalanceMinor: 0,
+            includeInAnalytics: true));
+    final transfers = SqliteTransfersRepository(db);
+    await transfers.create(TransferDraft(
+        sourceAccountId: bank.id,
+        destinationAccountId: savings.id,
+        amountMinor: 30000,
+        date: DateTime.utc(2026, 12, 1),
+        dueDate: DateTime.utc(2026, 12, 18),
+        isEffective: false));
+    await transfers.create(TransferDraft(
+        description: 'Já feita',
+        sourceAccountId: bank.id,
+        destinationAccountId: savings.id,
+        amountMinor: 1000,
+        date: DateTime.utc(2026, 12, 1),
+        effectiveDate: DateTime.utc(2026, 12, 1),
+        isEffective: true));
+    final items = await dueItemsFromDatabase(db,
+        clock: () => DateTime(2026, 12, 14))(DateTime(2027, 2, 28));
     expect(items.map((i) => (i.kind, i.description, i.amountMinor)).toSet(), {
       (DueKind.expense, 'Aluguel', 10000),
       (DueKind.income, 'Salário', 10000),
       (DueKind.invoice, 'Fatura Nubank', 5000),
+      (DueKind.transfer, 'Transferência Banco → Reserva', 30000),
     });
+    expect(items.where((i) => i.canSettle).map((i) => i.description).toSet(),
+        {'Aluguel', 'Salário', 'Transferência Banco → Reserva'});
     expect(items.firstWhere((i) => i.kind == DueKind.invoice).cardId, card);
   });
 

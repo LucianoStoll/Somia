@@ -3,7 +3,9 @@ import 'package:finapp/features/notifications/domain/reminder_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  const on = ReminderSettings(enabled: true);
+  // Os testes de resumo deixam os avisos de vencidas de fora; eles têm
+  // testes próprios abaixo.
+  const on = ReminderSettings(enabled: true, overdue: false);
   // Segunda, 14/12/2026, 07:00: o aviso das 8h de hoje ainda vai sair.
   final now = DateTime(2026, 12, 14, 7);
   DueItem item(String name, DueKind kind, int amount, DateTime date,
@@ -123,6 +125,53 @@ void main() {
     ], settings: on, now: now);
     expect(
         plan.first.body, 'A, B, C e mais 3\nA pagar − R\$ 50,00 e − USD 5,00');
+  });
+
+  test('conta vencida gera um aviso por dia, por até 7 dias', () {
+    const late = ReminderSettings(enabled: true);
+    final plan = planReminders(items: [
+      item('Luz', DueKind.expense, 20000, DateTime(2026, 12, 12)),
+      item('Fatura Inter', DueKind.invoice, 30000, DateTime(2026, 12, 13),
+          card: 'c2'),
+      item('Salário', DueKind.income, 650000, DateTime(2026, 12, 12)),
+    ], settings: late, now: now);
+    final overdue = plan.where((p) => p.payload == 'overdue').toList();
+    // A Luz venceu dia 12: avisa de 14 a 19; a fatura (dia 13), até o dia 20.
+    expect(overdue.map((p) => p.at.day), [14, 15, 16, 17, 18, 19, 20]);
+    expect(overdue.first.title, 'Você tem 2 contas vencidas');
+    expect(overdue.first.body, 'Luz e Fatura Inter · − R\$ 500,00');
+    expect(overdue.first.id, 202612149);
+    expect(overdue.last.title, 'Você tem 1 conta vencida');
+    expect(
+        planReminders(items: [
+          item('Luz', DueKind.expense, 20000, DateTime(2026, 12, 12))
+        ], settings: late.copyWith(hideValues: true), now: now)
+            .map((p) => p.body)
+            .toSet(),
+        {hiddenReminderBody});
+    expect(
+        planReminders(items: [
+          item('Luz', DueKind.expense, 20000, DateTime(2026, 12, 12))
+        ], settings: late.copyWith(overdue: false), now: now),
+        isEmpty);
+  });
+
+  test('transferências agendadas entram no resumo e podem ser desligadas', () {
+    final only = planReminders(items: [
+      item('Reserva', DueKind.transfer, 50000, today),
+    ], settings: on, now: now);
+    expect(only.single.title, 'Hoje: 1 transferência agendada');
+    expect(only.single.body, 'Reserva\nTransferências R\$ 500,00');
+    final mixed = planReminders(items: [
+      item('Aluguel', DueKind.expense, 180000, today),
+      item('Reserva', DueKind.transfer, 50000, today),
+    ], settings: on, now: now);
+    expect(mixed.first.title, 'Hoje: 1 conta a pagar e 1 transferência');
+    expect(
+        planReminders(items: [
+          item('Reserva', DueKind.transfer, 50000, today),
+        ], settings: on.copyWith(transfers: false), now: now),
+        isEmpty);
   });
 
   test('preferências inválidas no arquivo voltam ao padrão', () {

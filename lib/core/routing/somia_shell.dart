@@ -55,7 +55,8 @@ abstract final class MovementIdentity {
 /// Destinos da barra inferior do Android; no Windows ficam no topo da
 /// barra lateral.
 final _primary = <_MenuDestination>[
-  _MenuDestination('Resumo', AppRoutes.dashboardPath, Icons.home_outlined),
+  _MenuDestination('Resumo', AppRoutes.dashboardPath, Icons.home_outlined,
+      also: {AppRoutes.alertsPath}),
   _MenuDestination(
     'Movimentos',
     AppRoutes.transactionsPath,

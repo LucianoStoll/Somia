@@ -184,6 +184,26 @@ class _Content extends StatelessWidget {
               divider: true,
               onChanged:
                   on ? (v) => _set(context, s.copyWith(incomes: v)) : null),
+          _TypeRow(
+              keyName: 'transfers',
+              icon: Icons.swap_horiz,
+              color: t.transfer,
+              label: 'Transferências agendadas',
+              sub: 'Entre suas contas, na data marcada',
+              value: s.transfers,
+              divider: true,
+              onChanged:
+                  on ? (v) => _set(context, s.copyWith(transfers: v)) : null),
+          _TypeRow(
+              keyName: 'overdue',
+              icon: Icons.warning_amber_rounded,
+              color: t.expense,
+              label: 'Lembrar contas vencidas',
+              sub: 'Um aviso por dia, por até 7 dias',
+              value: s.overdue,
+              divider: true,
+              onChanged:
+                  on ? (v) => _set(context, s.copyWith(overdue: v)) : null),
         ]),
         _Heading('Quando avisar'),
         _Card(children: [
@@ -275,8 +295,9 @@ class _Content extends StatelessWidget {
           child: Text(
               'Os lembretes são agendados neste aparelho e funcionam sem '
               'internet. São atualizados ao abrir o app, ao salvar e após cada '
-              'sincronização. Contas vencidas e alertas de orçamento chegam '
-              'numa próxima versão.',
+              'sincronização. Tocar num aviso abre a central de avisos ou a '
+              'fatura do cartão. Alertas de orçamento chegam numa próxima '
+              'versão.',
               style: TextStyle(fontSize: 13, height: 1.5, color: t.muted)),
         ),
       ],

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../../core/database/app_database.dart';
@@ -11,27 +12,73 @@ import 'reminder_settings_store.dart';
 
 typedef DueItemsLoader = Future<List<DueItem>> Function(DateTime through);
 
-/// Pendências e faturas em aberto até [through], pela mesma regra do
+/// Pendências, faturas em aberto e transferências agendadas até [through],
+/// inclusive as atrasadas. Lançamentos e faturas seguem a regra do
 /// "Ainda este mês" do Resumo.
-DueItemsLoader dueItemsFromDatabase(AppDatabase db) => (through) async {
+DueItemsLoader dueItemsFromDatabase(AppDatabase db,
+        {DateTime Function()? clock}) =>
+    (through) async {
+      final now = (clock ?? DateTime.now)();
       final end = DateTime.utc(through.year, through.month, through.day + 1)
           .millisecondsSinceEpoch;
-      final upcoming = await db.transaction(() => loadUpcomingDues(db, end));
-      return [
-        for (final entry in upcoming.entries)
-          for (final due in entry.value)
-            if (_kind(due.kind) case final kind?)
-              DueItem(
-                id: due.id,
-                kind: kind,
-                description: due.description,
-                amountMinor: due.amountMinor,
-                currency: entry.key,
-                date: due.date,
-                cardId: due.cardId,
-              ),
-      ];
+      final today =
+          DateTime.utc(now.year, now.month, now.day).millisecondsSinceEpoch;
+      return db.transaction(() async {
+        final upcoming = await loadUpcomingDues(db, end);
+        final transfers = await db.customSelect('''
+          SELECT f.id, f.description, source.name AS source_name,
+            destination.name AS destination_name, source.currency_code,
+            f.amount_minor, COALESCE(f.effective_at, f.due_at) AS event_at,
+            CASE WHEN f.effective_at IS NULL THEN 1 ELSE 0 END AS can_settle
+          FROM transfers f
+          JOIN accounts source ON source.id = f.source_account_id
+          JOIN accounts destination ON destination.id = f.destination_account_id
+          WHERE f.deleted_at IS NULL AND source.deleted_at IS NULL
+            AND destination.deleted_at IS NULL
+            AND (f.effective_at IS NULL OR f.effective_at >= ?)
+            AND COALESCE(f.effective_at, f.due_at) < ?
+          ORDER BY event_at, f.id
+        ''', variables: [Variable.withInt(today), Variable.withInt(end)]).get();
+        return [
+          for (final entry in upcoming.entries)
+            for (final due in entry.value)
+              if (_kind(due.kind) case final kind?)
+                DueItem(
+                  id: due.id,
+                  kind: kind,
+                  description: due.description,
+                  amountMinor: due.amountMinor,
+                  currency: entry.key,
+                  date: due.date,
+                  cardId: due.cardId,
+                  canSettle: due.canSettle,
+                ),
+          for (final row in transfers)
+            DueItem(
+              id: row.read<String>('id'),
+              kind: DueKind.transfer,
+              description: _transferName(
+                  row.read<String>('description'),
+                  row.read<String>('source_name'),
+                  row.read<String>('destination_name')),
+              amountMinor: row.read<int>('amount_minor'),
+              currency: row.read<String>('currency_code'),
+              date: DateTime.fromMillisecondsSinceEpoch(
+                  row.read<int>('event_at'),
+                  isUtc: true),
+              canSettle: row.read<int>('can_settle') == 1,
+            ),
+        ];
+      });
     };
+
+/// A descrição padrão "Transferência" ganha as contas, para dar contexto.
+String _transferName(String description, String source, String destination) {
+  final text = description.trim();
+  return text.isEmpty || text == 'Transferência'
+      ? 'Transferência $source → $destination'
+      : text;
+}
 
 DueKind? _kind(String kind) => switch (kind) {
       'expense' => DueKind.expense,
@@ -95,7 +142,7 @@ class ReminderController extends ChangeNotifier {
     openRequest.value = switch (payload) {
       final String p when p.startsWith('card:') =>
         '/cards?card=${Uri.encodeQueryComponent(p.substring(5))}',
-      _ => '/',
+      _ => '/alerts',
     };
   }
 

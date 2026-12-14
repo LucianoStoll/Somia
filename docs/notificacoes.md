@@ -56,7 +56,8 @@ agenda os avisos, sem servidor e sem enviar dados para fora. Funciona offline.
 ## Tela: Configurações › Notificações
 
 - Chave geral "Lembretes" (pede a permissão ao ligar).
-- Tipos: Despesas a pagar, Faturas de cartão, Receitas a receber, Orçamentos.
+- Tipos: Despesas a pagar, Faturas de cartão, Receitas a receber,
+  Transferências agendadas, Lembrar contas vencidas e, na fase 3, Orçamentos.
 - Antecedência: no dia, 1 dia antes (padrão) ou 3 dias antes.
 - Horário: padrão 8h.
 - Ocultar valores nas notificações.
@@ -67,9 +68,10 @@ agenda os avisos, sem servidor e sem enviar dados para fora. Funciona offline.
 1. Biblioteca, permissão, preferências, a tela acima e o resumo diário de
    despesas, receitas e faturas. **Implementada.**
 2. Avisos de vencidos, transferências agendadas e a central (sino) no Resumo.
+   **Implementada.**
 3. Alertas de orçamento e a ação "Marcar como pago" direto na notificação.
 
-## Implementação (fase 1)
+## Implementação (fases 1 e 2)
 
 - **Código:** `lib/features/notifications/`.
   - `domain/reminder_planner.dart` monta os avisos (função pura, testada).
@@ -79,8 +81,21 @@ agenda os avisos, sem servidor e sem enviar dados para fora. Funciona offline.
 - **Fonte dos dados:** `loadUpcomingDues`, a mesma consulta do "Ainda este mês"
   do Resumo.
 - **Preferências:** `somia-notifications.json`, na pasta de suporte do app.
-- **Ids dos avisos:** `AAAAMMDD × 10 + posição`. O resumo usa a posição 0 e as
-  faturas, de 1 a 9.
-- **Toque no aviso:** o resumo abre o Resumo; a fatura abre o cartão.
+- **Ids dos avisos:** `AAAAMMDD × 10 + posição`. O resumo usa a posição 0, as
+  faturas de 1 a 8 e o aviso de vencidas a 9.
+- **Vencidas:** despesas e faturas não pagas geram, às 8h, "Você tem N contas
+  vencidas" por até 7 dias após o vencimento. Receitas e transferências
+  atrasadas não entram nesse aviso. Como tudo é reagendado quando a base muda,
+  efetivar a conta cancela os próximos avisos.
+- **Transferências:** pendentes ou com efetivação de hoje em diante, entre
+  contas não excluídas. Entram no resumo diário com o valor, sem sinal. A
+  descrição padrão "Transferência" vira "Transferência Origem → Destino".
+- **Toque no aviso:** o resumo e o de vencidas abrem a central de avisos; a
+  fatura abre o cartão.
+- **Central de avisos** (`presentation/alerts_page.dart`, rota `/alerts`):
+  aberta pelo sino do Resumo. Mostra o que vence hoje, as vencidas, o que vence
+  amanhã e um atalho para os próximos 7 dias. "Efetivar" e "Receber" usam a
+  mesma escolha de data do Resumo; "Pagar" abre a fatura no cartão. O número no
+  sino conta o que vence hoje ou venceu, e só aparece no mês atual.
 - **Android:** compileSdk 37, desugaring, receivers de agendamento e de boot, e
   o ícone `ic_stat_somia`.

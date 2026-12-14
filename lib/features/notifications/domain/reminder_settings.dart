@@ -8,6 +8,8 @@ class ReminderSettings {
     this.expenses = true,
     this.invoices = true,
     this.incomes = true,
+    this.transfers = true,
+    this.overdue = true,
     this.leadDays = 1,
     this.hour = 8,
     this.minute = 0,
@@ -19,6 +21,12 @@ class ReminderSettings {
 
   final bool enabled, expenses, invoices, incomes, hideValues;
 
+  /// Transferências agendadas entram no resumo do dia.
+  final bool transfers;
+
+  /// Aviso diário de contas e faturas vencidas, por até 7 dias.
+  final bool overdue;
+
   /// Dias de antecedência do aviso extra; 0 avisa só no dia.
   final int leadDays;
   final int hour, minute;
@@ -28,6 +36,8 @@ class ReminderSettings {
     bool? expenses,
     bool? invoices,
     bool? incomes,
+    bool? transfers,
+    bool? overdue,
     int? leadDays,
     int? hour,
     int? minute,
@@ -38,6 +48,8 @@ class ReminderSettings {
         expenses: expenses ?? this.expenses,
         invoices: invoices ?? this.invoices,
         incomes: incomes ?? this.incomes,
+        transfers: transfers ?? this.transfers,
+        overdue: overdue ?? this.overdue,
         leadDays: leadDays ?? this.leadDays,
         hour: hour ?? this.hour,
         minute: minute ?? this.minute,
@@ -49,6 +61,8 @@ class ReminderSettings {
         'expenses': expenses,
         'invoices': invoices,
         'incomes': incomes,
+        'transfers': transfers,
+        'overdue': overdue,
         'leadDays': leadDays,
         'hour': hour,
         'minute': minute,
@@ -70,6 +84,8 @@ class ReminderSettings {
       expenses: flag('expenses', d.expenses),
       invoices: flag('invoices', d.invoices),
       incomes: flag('incomes', d.incomes),
+      transfers: flag('transfers', d.transfers),
+      overdue: flag('overdue', d.overdue),
       leadDays: number('leadDays', d.leadDays, leadOptions.contains),
       hour: number('hour', d.hour, (v) => v >= 0 && v < 24),
       minute: number('minute', d.minute, (v) => v >= 0 && v < 60),
@@ -84,12 +100,14 @@ class ReminderSettings {
       other.expenses == expenses &&
       other.invoices == invoices &&
       other.incomes == incomes &&
+      other.transfers == transfers &&
+      other.overdue == overdue &&
       other.leadDays == leadDays &&
       other.hour == hour &&
       other.minute == minute &&
       other.hideValues == hideValues;
 
   @override
-  int get hashCode => Object.hash(
-      enabled, expenses, invoices, incomes, leadDays, hour, minute, hideValues);
+  int get hashCode => Object.hash(enabled, expenses, invoices, incomes,
+      transfers, overdue, leadDays, hour, minute, hideValues);
 }

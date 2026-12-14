@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../notifications/presentation/alerts_bell.dart';
 import '../../../../core/di/injection.dart';
 import '../../../../core/filters/reference_month.dart';
 import '../../../../core/widgets/month_selector.dart';
@@ -205,6 +206,7 @@ class _DashboardViewState extends State<_DashboardView>
                       ),
                     ),
                     const BalanceHelpButton(),
+                    AlertsBellButton(count: alertsBadgeCount(state.summary)),
                   ],
                 ),
               ],

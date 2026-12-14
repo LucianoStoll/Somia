@@ -1,7 +1,7 @@
 import '../../accounts/domain/money_minor.dart';
 import 'reminder_settings.dart';
 
-enum DueKind { expense, income, invoice }
+enum DueKind { expense, income, invoice, transfer }
 
 /// Algo pendente com vencimento: lançamento ou fatura em aberto.
 class DueItem {
@@ -13,6 +13,7 @@ class DueItem {
     required this.currency,
     required this.date,
     this.cardId,
+    this.canSettle = false,
   });
   final String id, description, currency;
   final DueKind kind;
@@ -21,6 +22,9 @@ class DueItem {
   /// Dia do vencimento; só ano, mês e dia são considerados.
   final DateTime date;
   final String? cardId;
+
+  /// Pode ser efetivado direto da central de avisos.
+  final bool canSettle;
 
   DateTime get day => DateTime(date.year, date.month, date.day);
 }
@@ -38,7 +42,8 @@ class PlannedReminder {
   final DateTime at;
   final String title, body;
 
-  /// `summary` abre o Resumo; `card:<id>` abre a fatura do cartão.
+  /// `summary` e `overdue` abrem a central de avisos; `card:<id>` abre a
+  /// fatura do cartão.
   final String payload;
 
   @override
@@ -52,20 +57,24 @@ const hiddenReminderBody = 'Toque para ver no Somia';
 ///
 /// Um resumo por dia, no horário escolhido, com os lançamentos que vencem no
 /// dia e, com antecedência, os que vencem em [ReminderSettings.leadDays] dias.
-/// Cada fatura de cartão sai num aviso próprio. Horários já passados e itens
-/// vencidos ficam de fora. Os ids derivam da data, então um aviso já exibido
-/// nunca é reutilizado por outro dia.
+/// Cada fatura de cartão sai num aviso próprio. Contas e faturas vencidas e
+/// não pagas geram um aviso diário por até [overdueDays] dias. Horários já
+/// passados ficam de fora. Os ids derivam da data (resumo na posição 0,
+/// faturas de 1 a 8, vencidas na 9), então um aviso já exibido nunca é
+/// reutilizado por outro dia.
 List<PlannedReminder> planReminders({
   required Iterable<DueItem> items,
   required ReminderSettings settings,
   required DateTime now,
   int days = 30,
+  int overdueDays = 7,
 }) {
   if (!settings.enabled) return const [];
   bool wanted(DueItem item) => switch (item.kind) {
         DueKind.expense => settings.expenses,
         DueKind.income => settings.incomes,
         DueKind.invoice => settings.invoices,
+        DueKind.transfer => settings.transfers,
       };
   final byDay = <DateTime, List<DueItem>>{};
   for (final item in items.where(wanted)) {
@@ -104,7 +113,7 @@ List<PlannedReminder> planReminders({
       (ahead, _whenAhead(lead)),
     ]) {
       for (final invoice in invoices.where((i) => i.kind == DueKind.invoice)) {
-        if (slot > 9) break;
+        if (slot > 8) break;
         result.add(PlannedReminder(
           id: base + slot++,
           at: at,
@@ -117,8 +126,42 @@ List<PlannedReminder> planReminders({
         ));
       }
     }
+    if (settings.overdue) {
+      final late = [
+        for (var back = 1; back <= overdueDays; back++)
+          ...?byDay[DateTime(day.year, day.month, day.day - back)]
+      ].where((i) => i.kind == DueKind.expense || i.kind == DueKind.invoice);
+      if (late.isNotEmpty) {
+        final list = late.toList()..sort((a, b) => a.date.compareTo(b.date));
+        result.add(PlannedReminder(
+          id: base + 9,
+          at: at,
+          title: list.length == 1
+              ? 'Você tem 1 conta vencida'
+              : 'Você tem ${list.length} contas vencidas',
+          body: settings.hideValues
+              ? hiddenReminderBody
+              : '${_names(list)} · ${_sum(list, '−')}',
+          payload: 'overdue',
+        ));
+      }
+    }
   }
+  result.sort((a, b) =>
+      a.at.compareTo(b.at) != 0 ? a.at.compareTo(b.at) : a.id.compareTo(b.id));
   return result;
+}
+
+String _sum(List<DueItem> items, String sign) {
+  final byCurrency = <String, int>{};
+  for (final item in items) {
+    byCurrency.update(item.currency, (v) => v + item.amountMinor,
+        ifAbsent: () => item.amountMinor);
+  }
+  return [
+    for (final entry in byCurrency.entries)
+      '${sign.isEmpty ? '' : '$sign '}${money(entry.value, entry.key)}'
+  ].join(' e ');
 }
 
 String _whenAhead(int lead) => lead == 1 ? 'amanhã' : 'em $lead dias';
@@ -148,6 +191,24 @@ String _capitalize(String text) =>
 String _countTitle(String prefix, List<DueItem> items) {
   final pay = items.where((i) => i.kind == DueKind.expense).length;
   final receive = items.where((i) => i.kind == DueKind.income).length;
+  final moves = items.where((i) => i.kind == DueKind.transfer).length;
+  String transfers(int n) => n == 1 ? '1 transferência' : '$n transferências';
+  if (moves > 0 && pay == 0 && receive == 0) {
+    return '$prefix: ${transfers(moves)} '
+        '${moves == 1 ? 'agendada' : 'agendadas'}';
+  }
+  if (moves > 0) {
+    final parts = [
+      if (pay > 0) '$pay ${pay == 1 ? 'conta' : 'contas'} a pagar',
+      if (receive > 0)
+        pay > 0
+            ? '$receive a receber'
+            : '$receive ${receive == 1 ? 'receita' : 'receitas'} a receber',
+      transfers(moves),
+    ];
+    return '$prefix: ${parts.sublist(0, parts.length - 1).join(', ')} '
+        'e ${parts.last}';
+  }
   if (pay > 0 && receive > 0) {
     return '$prefix: $pay ${pay == 1 ? 'conta' : 'contas'} a pagar '
         'e $receive a receber';
@@ -174,18 +235,10 @@ String _totals(List<DueItem> items) {
   for (final (kind, label, sign) in [
     (DueKind.expense, 'A pagar', '−'),
     (DueKind.income, 'A receber', '+'),
+    (DueKind.transfer, 'Transferências', ''),
   ]) {
-    final byCurrency = <String, int>{};
-    for (final item in items.where((i) => i.kind == kind)) {
-      byCurrency.update(item.currency, (v) => v + item.amountMinor,
-          ifAbsent: () => item.amountMinor);
-    }
-    if (byCurrency.isEmpty) continue;
-    final values = [
-      for (final entry in byCurrency.entries)
-        '$sign ${money(entry.value, entry.key)}'
-    ];
-    parts.add('$label ${values.join(' e ')}');
+    final list = items.where((i) => i.kind == kind).toList();
+    if (list.isNotEmpty) parts.add('$label ${_sum(list, sign)}');
   }
   return parts.join(' · ');
 }

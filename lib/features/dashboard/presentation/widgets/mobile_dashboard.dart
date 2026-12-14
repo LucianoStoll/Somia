@@ -20,6 +20,7 @@ import '../../../../core/filters/reference_month.dart';
 import '../../../../core/widgets/month_selector.dart';
 import '../../../../core/widgets/balance_help_button.dart';
 import '../../../../core/widgets/somia_brand.dart';
+import '../../../notifications/presentation/alerts_bell.dart';
 import '../../../accounts/domain/money_minor.dart';
 import '../../domain/entities/dashboard_summary.dart';
 import '../dashboard_cubit.dart';
@@ -142,6 +143,7 @@ class _MobileDashboardBodyState extends State<MobileDashboardBody> {
                     ),
                   ),
                 ),
+                AlertsBellButton(count: alertsBadgeCount(state.summary)),
                 IconTheme.merge(
                   data: IconThemeData(color: t.muted),
                   child: const BalanceHelpButton(),
