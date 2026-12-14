@@ -184,7 +184,8 @@ Entrega #47 (epic #12) concluída e validada. Cadastro, compras, faturas, limite
 - [x] Renda, resultado e taxa de poupança por moeda.
 - [ ] Plano financeiro
 - [ ] Saúde financeira
-- [x] Alertas internos de orçamento (80% e ultrapassagem); notificações do sistema futuras.
+- [x] Alertas internos de orçamento (80% e ultrapassagem).
+- [ ] Lembretes de vencimento e alertas de orçamento por notificação do sistema (ver `notificacoes.md`).
 
 ## Fase 6 — Dívidas e patrimônio
 - [x] Empréstimos/financiamentos com amortização manual vinculada a despesas.

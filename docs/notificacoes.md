@@ -1,0 +1,70 @@
+# Notificações e lembretes
+
+Planejamento aprovado em 14/12/2026. Os lembretes são locais: o próprio aparelho
+agenda os avisos, sem servidor e sem enviar dados para fora. Funciona offline.
+
+## Decisões
+
+- **Formato:** um resumo diário, por exemplo "Hoje vencem 3 contas · R$ 1.240,00".
+  Tocar abre a lista do dia, onde dá para efetivar. Vencidos e faturas de cartão
+  saem em avisos separados.
+- **O que avisa:**
+  - despesas a pagar, incluindo recorrentes, parcelas e parcelas de dívidas;
+  - faturas de cartão, pelo valor em aberto;
+  - receitas a receber;
+  - orçamentos que passam de 80% ou do limite.
+- **Quando:** padrão de 1 dia antes e no dia, às 8h. Antecedência e horário
+  podem ser mudados.
+- **Valores:** aparecem na notificação por padrão. A opção "Ocultar valores nas
+  notificações" troca o texto por "3 contas vencem hoje".
+
+## Funcionamento
+
+1. **Reagendamento:** ao abrir o app, após salvar uma alteração e após cada
+   sincronização aplicada, o app recalcula a janela dos próximos 30 dias.
+   Ele cancela os avisos agendados e cria os novos. Uma conta efetivada em
+   outro aparelho deixa de ser lembrada assim que a sincronização chega.
+2. **Fonte dos dados:**
+   - lançamentos pendentes (`transaction_events` sem `effective_at`), por
+     `due_at`;
+   - faturas com saldo em aberto, por `card_invoices.due_at`;
+   - transferências agendadas.
+
+   Valem as mesmas regras de "Ainda este mês" no Resumo. Contas fora do saldo
+   ficam de fora.
+3. **Vencidos:** o que passou do vencimento sem efetivar gera um aviso diário
+   "Você tem N contas vencidas", por até 7 dias.
+4. **Orçamentos:** a verificação roda depois de salvar uma despesa. Cada limite
+   (80% ou ultrapassado) é avisado uma vez por categoria e por mês.
+5. **Preferências:** ficam fora do banco, como as da sincronização automática,
+   porque cada aparelho decide os próprios avisos. Por isso não são
+   sincronizadas nem entram no backup.
+6. **Central no app:** um sino no Resumo lista os avisos dos próximos dias e os
+   vencidos, e cada item abre o lançamento.
+
+## Plataformas
+
+- **Biblioteca:** `flutter_local_notifications`, a mesma no Android e no Windows.
+- **Android 13+:** a permissão `POST_NOTIFICATIONS` é pedida só quando o usuário
+  liga os lembretes.
+- **Horário:** o app não usa alarme exato. O aviso pode atrasar alguns minutos,
+  o que basta para vencimentos e evita a permissão restrita.
+- **Reinício:** o receiver de boot reagenda os avisos quando o celular reinicia.
+- **Windows:** o aviso aparece com o app aberto ou minimizado na bandeja. Não há
+  serviço com o app fechado.
+
+## Tela: Configurações › Notificações
+
+- Chave geral "Lembretes" (pede a permissão ao ligar).
+- Tipos: Despesas a pagar, Faturas de cartão, Receitas a receber, Orçamentos.
+- Antecedência: no dia, 1 dia antes (padrão) ou 3 dias antes.
+- Horário: padrão 8h.
+- Ocultar valores nas notificações.
+- "Enviar aviso de teste" e a situação da permissão do sistema.
+
+## Fases
+
+1. Biblioteca, permissão, preferências, a tela acima e o resumo diário de
+   despesas, receitas e faturas.
+2. Avisos de vencidos, transferências agendadas e a central (sino) no Resumo.
+3. Alertas de orçamento e a ação "Marcar como pago" direto na notificação.
