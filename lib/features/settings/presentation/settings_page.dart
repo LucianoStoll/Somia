@@ -4,6 +4,8 @@ import '../../csv_import/presentation/csv_import_page.dart';
 import '../../csv_import/domain/import_diagnostics.dart';
 import 'drive_backups_panel.dart';
 import 'sync_panel.dart';
+import '../../notifications/data/reminder_controller.dart';
+import '../../notifications/presentation/notifications_panel.dart';
 import '../../../core/sync/sync_manager.dart';
 import '../../../core/sync/auto_sync_controller.dart';
 import 'package:file_picker/file_picker.dart';
@@ -318,6 +320,11 @@ class _SettingsPageState extends State<SettingsPage> {
                 enabled: !disabled,
                 onConfigure: _configureDrive)
         ];
+      case 'notifications':
+        return [
+          if (getIt.isRegistered<ReminderController>())
+            NotificationsPanel(controller: getIt<ReminderController>())
+        ];
       case 'sync':
         return [
           if (_sync != null)
@@ -335,6 +342,12 @@ class _SettingsPageState extends State<SettingsPage> {
                 padding: EdgeInsets.symmetric(vertical: 12),
                 child:
                     Text('Backup restaurado. Os dados já estão atualizados.')),
+          if (getIt.isRegistered<ReminderController>()) ...[
+            _heading('Preferências'),
+            _option('Notificações', Icons.notifications_none,
+                () => _open('notifications'),
+                subtitle: 'Lembretes de vencimentos'),
+          ],
           _heading('Dados e utilidades'),
           if (getIt.isRegistered<CsvImportRepository>())
             _option('Importar extrato CSV/XLSX', Icons.file_download_outlined,
@@ -375,6 +388,7 @@ class _SettingsPageState extends State<SettingsPage> {
       'local' => 'Backup e restauração',
       'drive' => 'Google Drive',
       'sync' => 'Sincronização',
+      'notifications' => 'Notificações',
       _ => 'Configurações',
     };
     return Scaffold(

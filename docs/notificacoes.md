@@ -50,8 +50,8 @@ agenda os avisos, sem servidor e sem enviar dados para fora. Funciona offline.
 - **Horário:** o app não usa alarme exato. O aviso pode atrasar alguns minutos,
   o que basta para vencimentos e evita a permissão restrita.
 - **Reinício:** o receiver de boot reagenda os avisos quando o celular reinicia.
-- **Windows:** o aviso aparece com o app aberto ou minimizado na bandeja. Não há
-  serviço com o app fechado.
+- **Windows:** os avisos são agendados no próprio Windows. Só é garantido que
+  apareçam com o app aberto ou minimizado. Com o app fechado não foi testado.
 
 ## Tela: Configurações › Notificações
 
@@ -65,6 +65,22 @@ agenda os avisos, sem servidor e sem enviar dados para fora. Funciona offline.
 ## Fases
 
 1. Biblioteca, permissão, preferências, a tela acima e o resumo diário de
-   despesas, receitas e faturas.
+   despesas, receitas e faturas. **Implementada.**
 2. Avisos de vencidos, transferências agendadas e a central (sino) no Resumo.
 3. Alertas de orçamento e a ação "Marcar como pago" direto na notificação.
+
+## Implementação (fase 1)
+
+- **Código:** `lib/features/notifications/`.
+  - `domain/reminder_planner.dart` monta os avisos (função pura, testada).
+  - `data/reminder_controller.dart` reagenda quando a base muda, ao voltar ao
+    app e após uma restauração.
+  - `data/notification_gateway.dart` faz a ponte com `flutter_local_notifications`.
+- **Fonte dos dados:** `loadUpcomingDues`, a mesma consulta do "Ainda este mês"
+  do Resumo.
+- **Preferências:** `somia-notifications.json`, na pasta de suporte do app.
+- **Ids dos avisos:** `AAAAMMDD × 10 + posição`. O resumo usa a posição 0 e as
+  faturas, de 1 a 9.
+- **Toque no aviso:** o resumo abre o Resumo; a fatura abre o cartão.
+- **Android:** compileSdk 37, desugaring, receivers de agendamento e de boot, e
+  o ícone `ic_stat_somia`.

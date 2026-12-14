@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mantém o ícone dos lembretes no build de release (R8 remove recursos
+     referenciados só pelo nome, como em AndroidInitializationSettings). -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_somia" />

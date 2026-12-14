@@ -206,68 +206,7 @@ class SqliteDashboardRepository implements DashboardRepository {
                     date, value.currentMinor, value.projectedMinor));
           }
         }
-        final dueRows = await _db.customSelect("""
-          SELECT t.id,t.description,t.type AS kind,t.due_at,t.planned_amount_minor AS amount,
-            a.currency_code, CASE WHEN t.effective_at IS NULL AND t.id NOT LIKE 'settlement:%'
-            AND NOT EXISTS(SELECT 1 FROM transaction_settlements s WHERE s.transaction_id=t.id AND s.deleted_at IS NULL)
-            THEN 1 ELSE 0 END AS can_settle
-          FROM transaction_events t JOIN accounts a ON a.id=t.account_id
-          WHERE t.deleted_at IS NULL AND a.deleted_at IS NULL AND a.include_in_balance=1 AND t.ignore_balance=0
-            AND t.effective_at IS NULL AND t.due_at < ?
-          ORDER BY t.due_at,t.id
-        """, variables: [Variable.withInt(end)]).get();
-        final invoiceRows = await _db.customSelect("""
-          SELECT i.id, c.id AS card_id, 'Fatura ' || c.name AS description, i.due_at, a.currency_code,
-            MAX(0, COALESCE((SELECT SUM(e.amount_minor) FROM card_entries e WHERE e.card_id=c.id AND e.deleted_at IS NULL AND e.invoice_id IN (SELECT id FROM card_invoices WHERE card_id=c.id AND due_at<=i.due_at)),0)
-            - COALESCE((SELECT SUM(p.amount_minor) FROM card_payments p JOIN card_invoices pi ON pi.id=p.invoice_id WHERE pi.card_id=c.id AND p.deleted_at IS NULL AND p.effective_at<?),0)) AS amount
-          FROM card_invoices i JOIN credit_cards c ON c.id=i.card_id JOIN accounts a ON a.id=c.payment_account_id
-          WHERE c.deleted_at IS NULL AND a.deleted_at IS NULL AND a.include_in_balance=1 AND i.due_at<?
-          ORDER BY c.id,i.due_at
-        """, variables: [Variable.withInt(end), Variable.withInt(end)]).get();
-        final upcoming = <String, List<DashboardDue>>{};
-        for (final r in dueRows) {
-          upcoming.putIfAbsent(r.read<String>('currency_code'), () => []).add(
-              DashboardDue(
-                  id: r.read<String>('id'),
-                  description: r.read<String>('description'),
-                  kind: r.read<String>('kind'),
-                  date: DateTime.fromMillisecondsSinceEpoch(
-                      r.read<int>('due_at'),
-                      isUtc: true),
-                  amountMinor: r.read<int>('amount'),
-                  canSettle: r.read<int>('can_settle') == 1));
-        }
-        final previousInvoiceAmount = <String, int>{};
-        final increments = <String, int>{};
-        for (final r in invoiceRows) {
-          final card = r.read<String>('card_id'),
-              amount = r.read<int>('amount');
-          increments[r.read<String>('id')] =
-              amount - (previousInvoiceAmount[card] ?? 0);
-          previousInvoiceAmount[card] = amount;
-        }
-        // Apply later credits to outstanding maturities, never display more than the final card debt.
-        for (final r in invoiceRows.reversed) {
-          final card = r.read<String>('card_id');
-          final raw = increments[r.read<String>('id')] ?? 0;
-          final remaining = previousInvoiceAmount[card] ?? 0;
-          final amount = raw.clamp(0, remaining);
-          previousInvoiceAmount[card] = remaining - amount;
-          if (amount == 0) continue;
-          upcoming.putIfAbsent(r.read<String>('currency_code'), () => []).add(
-              DashboardDue(
-                  id: r.read<String>('id'),
-                  description: r.read<String>('description'),
-                  kind: 'invoice',
-                  cardId: card,
-                  date: DateTime.fromMillisecondsSinceEpoch(
-                      r.read<int>('due_at'),
-                      isUtc: true),
-                  amountMinor: amount));
-        }
-        for (final list in upcoming.values) {
-          list.sort((a, b) => a.date.compareTo(b.date));
-        }
+        final upcoming = await loadUpcomingDues(_db, end);
         final transferRows = await _db.customSelect('''
           SELECT source.currency_code, COUNT(*) AS count,
             SUM(CASE WHEN f.effective_at < ? THEN f.amount_minor ELSE 0 END) AS realized,
@@ -399,4 +338,71 @@ class SqliteDashboardRepository implements DashboardRepository {
             currencies: summaries,
             recent: recent);
       });
+}
+
+/// Lançamentos pendentes e faturas em aberto com vencimento antes de [end]
+/// (inclui atrasados), por moeda e em ordem de data. Usado pelo Resumo
+/// ("Ainda este mês") e pelos lembretes de vencimento.
+Future<Map<String, List<DashboardDue>>> loadUpcomingDues(
+    AppDatabase db, int end) async {
+  final dueRows = await db.customSelect("""
+    SELECT t.id,t.description,t.type AS kind,t.due_at,t.planned_amount_minor AS amount,
+      a.currency_code, CASE WHEN t.effective_at IS NULL AND t.id NOT LIKE 'settlement:%'
+      AND NOT EXISTS(SELECT 1 FROM transaction_settlements s WHERE s.transaction_id=t.id AND s.deleted_at IS NULL)
+      THEN 1 ELSE 0 END AS can_settle
+    FROM transaction_events t JOIN accounts a ON a.id=t.account_id
+    WHERE t.deleted_at IS NULL AND a.deleted_at IS NULL AND a.include_in_balance=1 AND t.ignore_balance=0
+      AND t.effective_at IS NULL AND t.due_at < ?
+    ORDER BY t.due_at,t.id
+  """, variables: [Variable.withInt(end)]).get();
+  final invoiceRows = await db.customSelect("""
+    SELECT i.id, c.id AS card_id, 'Fatura ' || c.name AS description, i.due_at, a.currency_code,
+      MAX(0, COALESCE((SELECT SUM(e.amount_minor) FROM card_entries e WHERE e.card_id=c.id AND e.deleted_at IS NULL AND e.invoice_id IN (SELECT id FROM card_invoices WHERE card_id=c.id AND due_at<=i.due_at)),0)
+      - COALESCE((SELECT SUM(p.amount_minor) FROM card_payments p JOIN card_invoices pi ON pi.id=p.invoice_id WHERE pi.card_id=c.id AND p.deleted_at IS NULL AND p.effective_at<?),0)) AS amount
+    FROM card_invoices i JOIN credit_cards c ON c.id=i.card_id JOIN accounts a ON a.id=c.payment_account_id
+    WHERE c.deleted_at IS NULL AND a.deleted_at IS NULL AND a.include_in_balance=1 AND i.due_at<?
+    ORDER BY c.id,i.due_at
+  """, variables: [Variable.withInt(end), Variable.withInt(end)]).get();
+  final upcoming = <String, List<DashboardDue>>{};
+  for (final r in dueRows) {
+    upcoming.putIfAbsent(r.read<String>('currency_code'), () => []).add(
+        DashboardDue(
+            id: r.read<String>('id'),
+            description: r.read<String>('description'),
+            kind: r.read<String>('kind'),
+            date: DateTime.fromMillisecondsSinceEpoch(r.read<int>('due_at'),
+                isUtc: true),
+            amountMinor: r.read<int>('amount'),
+            canSettle: r.read<int>('can_settle') == 1));
+  }
+  final previousInvoiceAmount = <String, int>{};
+  final increments = <String, int>{};
+  for (final r in invoiceRows) {
+    final card = r.read<String>('card_id'), amount = r.read<int>('amount');
+    increments[r.read<String>('id')] =
+        amount - (previousInvoiceAmount[card] ?? 0);
+    previousInvoiceAmount[card] = amount;
+  }
+  // Apply later credits to outstanding maturities, never display more than the final card debt.
+  for (final r in invoiceRows.reversed) {
+    final card = r.read<String>('card_id');
+    final raw = increments[r.read<String>('id')] ?? 0;
+    final remaining = previousInvoiceAmount[card] ?? 0;
+    final amount = raw.clamp(0, remaining);
+    previousInvoiceAmount[card] = remaining - amount;
+    if (amount == 0) continue;
+    upcoming.putIfAbsent(r.read<String>('currency_code'), () => []).add(
+        DashboardDue(
+            id: r.read<String>('id'),
+            description: r.read<String>('description'),
+            kind: 'invoice',
+            cardId: card,
+            date: DateTime.fromMillisecondsSinceEpoch(r.read<int>('due_at'),
+                isUtc: true),
+            amountMinor: amount));
+  }
+  for (final list in upcoming.values) {
+    list.sort((a, b) => a.date.compareTo(b.date));
+  }
+  return upcoming;
 }

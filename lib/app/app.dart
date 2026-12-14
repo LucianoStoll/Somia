@@ -7,6 +7,8 @@ import '../core/theme/app_theme.dart';
 import '../core/theme/theme_controller.dart';
 import '../core/sync/auto_sync_controller.dart';
 import '../core/sync/sync_lifecycle.dart';
+import '../core/database/app_database.dart';
+import '../features/notifications/data/reminder_controller.dart';
 
 class FinApp extends StatefulWidget {
   const FinApp({super.key});
@@ -21,6 +23,7 @@ class _FinAppState extends State<FinApp> with WidgetsBindingObserver {
       ? getIt<ThemeController>()
       : ThemeController();
   AutoSyncController? _auto;
+  ReminderController? _reminders;
   int _revision = 0;
 
   @override
@@ -36,6 +39,27 @@ class _FinAppState extends State<FinApp> with WidgetsBindingObserver {
       _revision = _manager!.databaseRevision;
       _manager!.addListener(_databaseChanged);
     }
+    if (getIt.isRegistered<ReminderController>()) {
+      _reminders = getIt<ReminderController>()
+        ..openRequest.addListener(_openReminder);
+      _reminders!.start(
+          changes: getIt.isRegistered<AppDatabase>()
+              ? getIt<AppDatabase>().financialChanges
+              : null);
+    }
+  }
+
+  /// Toque num lembrete: abre o Resumo ou a fatura do cartão.
+  void _openReminder() {
+    final route = _reminders?.openRequest.value;
+    if (route == null) return;
+    _reminders!.openRequest.value = null;
+    if (!(_manager?.restoring ?? false)) appRouter.go(route);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _reminders?.resumed();
   }
 
   void _databaseChanged() {
@@ -46,6 +70,8 @@ class _FinAppState extends State<FinApp> with WidgetsBindingObserver {
               ? previous.routeInformationProvider.value.uri.toString()
               : AppRoutes.settingsPath);
       _revision = _manager!.databaseRevision;
+      // Base restaurada ou recebida: refaz os lembretes com os dados novos.
+      _reminders?.schedule();
       // Descarta páginas, formulários e navegação associados à base anterior.
       WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
     }
@@ -88,6 +114,7 @@ class _FinAppState extends State<FinApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _theme.removeListener(_themeChanged);
     _manager?.removeListener(_databaseChanged);
+    _reminders?.openRequest.removeListener(_openReminder);
     super.dispose();
   }
 

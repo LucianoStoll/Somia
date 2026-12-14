@@ -30,6 +30,9 @@ import '../../features/cards/data/cards_repository.dart';
 import '../../features/cards/data/debit_cards_repository.dart';
 import '../../features/cards/data/cashback_repository.dart';
 import 'package:get_it/get_it.dart';
+import '../../features/notifications/data/notification_gateway.dart';
+import '../../features/notifications/data/reminder_controller.dart';
+import '../../features/notifications/data/reminder_settings_store.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../config/app_environment.dart';
@@ -102,6 +105,16 @@ Future<void> configureDependencies(AppEnvironment environment) async {
         AutoSyncController(getIt<SyncManager>(),
             FileAutoSyncPreference(getIt<BackupManager>().store.directory),
             safeToApply: () => syncNavigation.safe),
+        dispose: (controller) => controller.dispose());
+  }
+  if (Platform.isAndroid || Platform.isWindows) {
+    // Preferências fora da base: não sincronizam nem entram no backup.
+    getIt.registerSingleton<ReminderController>(
+        ReminderController(
+            store: FileReminderSettingsStore(
+                File('${support.path}/somia-notifications.json')),
+            gateway: LocalNotificationGateway(),
+            loadDue: dueItemsFromDatabase(database)),
         dispose: (controller) => controller.dispose());
   }
   getIt.registerLazySingleton<AccountStatementRepository>(
