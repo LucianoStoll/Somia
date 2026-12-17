@@ -84,10 +84,10 @@ void main() {
           MaterialApp(theme: AppTheme.dark, home: const DebtsPage()));
       await tester.pumpAndSettle();
       expect(find.text('Saldo devedor'), findsOneWidget);
-      await tester.tap(find.text('Quitadas  0'));
+      await tester.tap(find.text('Quitadas 0'));
       await tester.pumpAndSettle();
       expect(find.text('Nenhuma dívida quitada.'), findsOneWidget);
-      await tester.tap(find.text('Ativas  1'));
+      await tester.tap(find.text('Ativas 1'));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
           find.byKey(ValueKey('debt-open-$id')), 150,

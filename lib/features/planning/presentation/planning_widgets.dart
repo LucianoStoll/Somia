@@ -210,3 +210,202 @@ class PlanningHelpButton extends StatelessWidget {
         label: Text(label),
       );
 }
+
+/// Número principal sem cartão, como o "Saldo previsto" do Planejamento.
+class PlanningHeadline extends StatelessWidget {
+  const PlanningHeadline({
+    super.key,
+    required this.label,
+    required this.value,
+    this.caption,
+    this.color,
+    this.valueKey,
+    this.trailing,
+  });
+  final String label, value;
+  final String? caption;
+  final Color? color;
+  final Key? valueKey;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.somia;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+              child:
+                  Text(label, style: TextStyle(fontSize: 14, color: t.muted))),
+          if (trailing != null) trailing!,
+        ]),
+        const SizedBox(height: 4),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(value,
+              key: valueKey,
+              style: TextStyle(
+                  fontSize: 34,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -1,
+                  color: color ?? t.ink)),
+        ),
+        if (caption != null) ...[
+          const SizedBox(height: 4),
+          Text(caption!, style: TextStyle(fontSize: 13, color: t.muted)),
+        ],
+      ]),
+    );
+  }
+}
+
+/// Cartão pequeno com um valor, como "Receitas previstas".
+class PlanningTile extends StatelessWidget {
+  const PlanningTile(
+      {super.key,
+      required this.label,
+      required this.value,
+      this.color,
+      this.valueKey});
+  final String label, value;
+  final Color? color;
+  final Key? valueKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.somia;
+    return Material(
+      color: t.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(SomiaRadius.md),
+        side: t.isDark ? BorderSide.none : BorderSide(color: t.outline),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        child: PlanningFigure(
+            label: label,
+            value: value,
+            color: color,
+            size: 17,
+            valueKey: valueKey),
+      ),
+    );
+  }
+}
+
+/// Bloco que abre e fecha, como "Ver contas" no Planejamento.
+class PlanningExpander extends StatefulWidget {
+  const PlanningExpander(
+      {super.key, required this.title, required this.children});
+  final String title;
+  final List<Widget> children;
+
+  @override
+  State<PlanningExpander> createState() => _PlanningExpanderState();
+}
+
+class _PlanningExpanderState extends State<PlanningExpander> {
+  bool open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.somia;
+    return PlanningSection(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      children: [
+        Semantics(
+          button: true,
+          expanded: open,
+          child: InkWell(
+            onTap: () => setState(() => open = !open),
+            child: SizedBox(
+              height: 48,
+              child: Row(children: [
+                Expanded(
+                    child: Text(widget.title,
+                        style: const TextStyle(
+                            fontSize: 14, fontWeight: FontWeight.w600))),
+                Icon(open ? Icons.expand_less : Icons.expand_more,
+                    color: t.muted),
+              ]),
+            ),
+          ),
+        ),
+        if (open)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: widget.children),
+          ),
+      ],
+    );
+  }
+}
+
+/// Linha de rótulo e valor dentro de um [PlanningExpander].
+class PlanningValueLine extends StatelessWidget {
+  const PlanningValueLine(
+      {super.key, required this.label, required this.value, this.color});
+  final String label, value;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.somia;
+    return Container(
+      decoration:
+          BoxDecoration(border: Border(top: BorderSide(color: t.outline))),
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(children: [
+        Expanded(child: Text(label, style: const TextStyle(fontSize: 14))),
+        const SizedBox(width: 12),
+        Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: Text(value,
+                style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: color ?? t.ink)),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+/// Botão em pílula com contorno, para as ações dos blocos.
+class PlanningPillButton extends StatelessWidget {
+  const PlanningPillButton(
+      {super.key, required this.label, this.icon, required this.onPressed});
+  final String label;
+  final IconData? icon;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.somia;
+    final style = OutlinedButton.styleFrom(
+      foregroundColor: t.ink,
+      side: BorderSide(color: t.outline),
+      shape: const StadiumBorder(),
+      minimumSize: const Size(0, 40),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      textStyle: Theme.of(context)
+          .textTheme
+          .labelLarge
+          ?.copyWith(fontSize: 13, fontWeight: FontWeight.w700),
+    );
+    return icon == null
+        ? OutlinedButton(style: style, onPressed: onPressed, child: Text(label))
+        : OutlinedButton.icon(
+            style: style,
+            onPressed: onPressed,
+            icon: Icon(icon, size: 18),
+            label: Text(label));
+  }
+}

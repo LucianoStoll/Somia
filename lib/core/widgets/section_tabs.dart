@@ -12,11 +12,13 @@ class SomiaSectionTabs extends StatelessWidget implements PreferredSizeWidget {
     super.key,
     required this.items,
     required this.current,
+    this.segmented = false,
   });
 
   /// Abas de Movimentos, que substituem os itens separados do menu.
   const SomiaSectionTabs.movements({super.key, required this.current})
-      : items = const [
+      : segmented = false,
+        items = const [
           ('Todos', AppRoutes.transactionsPath),
           ('Receitas', AppRoutes.incomePath),
           ('Despesas', AppRoutes.expensesPath),
@@ -24,8 +26,10 @@ class SomiaSectionTabs extends StatelessWidget implements PreferredSizeWidget {
         ];
 
   /// Abas de Patrimônio.
+  /// Abas de Patrimônio, segmentadas como as do Planejamento.
   const SomiaSectionTabs.patrimony({super.key, required this.current})
-      : items = const [
+      : segmented = true,
+        items = const [
           ('Investimentos', AppRoutes.investmentsPath),
           ('Bens', AppRoutes.assetsPath),
           ('Dívidas', AppRoutes.debtsPath),
@@ -34,13 +38,64 @@ class SomiaSectionTabs extends StatelessWidget implements PreferredSizeWidget {
   final List<(String, String)> items;
   final String current;
 
+  /// Faixa de largura total com segmentos iguais, em vez de pílulas soltas.
+  final bool segmented;
+
   @override
-  Size get preferredSize => const Size.fromHeight(52);
+  Size get preferredSize => Size.fromHeight(segmented ? 58 : 52);
 
   @override
   Widget build(BuildContext context) {
     final t = context.somia;
     final text = Theme.of(context).textTheme.labelLarge;
+    if (segmented) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+        child: Container(
+          height: 46,
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: t.surface,
+            borderRadius: BorderRadius.circular(SomiaRadius.pill),
+          ),
+          child: Row(children: [
+            for (final (label, path) in items)
+              Expanded(
+                child: Semantics(
+                  selected: path == current,
+                  button: true,
+                  child: Material(
+                    color: path == current ? t.ink : Colors.transparent,
+                    shape: const StadiumBorder(),
+                    child: InkWell(
+                      key: ValueKey('section-$path'),
+                      customBorder: const StadiumBorder(),
+                      onTap: path == current ? null : () => context.go(path),
+                      child: Center(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            child: Text(label,
+                                style: text?.copyWith(
+                                    fontSize: 14,
+                                    fontWeight: path == current
+                                        ? FontWeight.w700
+                                        : FontWeight.w600,
+                                    color: path == current
+                                        ? t.background
+                                        : t.ink)),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ]),
+        ),
+      );
+    }
     return SizedBox(
       height: preferredSize.height,
       child: SingleChildScrollView(

@@ -10,6 +10,8 @@ import '../../investments/presentation/investment_forms.dart'
     show investmentError;
 import '../domain/asset.dart';
 import 'asset_form.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../planning/presentation/planning_widgets.dart';
 
 class AssetsPage extends StatefulWidget {
   const AssetsPage({super.key});
@@ -88,8 +90,226 @@ class _AssetsPageState extends State<AssetsPage> {
     }
   }
 
-  Widget _metric(String label, int value) =>
-      ModuleValueRow(label: label, value: MoneyMinor.display(value, 'BRL'));
+  final _details = <String>{};
+
+  static String _money(int value) => MoneyMinor.grouped(value, 'BRL');
+
+  List<Widget> _content(AssetOverview data) {
+    final t = context.somia;
+    final count = data.assets.where((a) => !a.archived).length;
+    return [
+      PlanningHeadline(
+        label: 'Patrimônio líquido cadastrado',
+        value: _money(data.netMinor),
+        valueKey: const ValueKey('assets-net'),
+        color: data.netMinor < 0 ? t.expense : null,
+        caption:
+            count == 1 ? '1 bem no patrimônio' : '$count bens no patrimônio',
+      ),
+      const SizedBox(height: 12),
+      PlanningExpander(title: 'Composição do patrimônio', children: [
+        PlanningValueLine(label: 'Bens', value: _money(data.assetsMinor)),
+        PlanningValueLine(
+            label: 'Financiamentos dos bens',
+            value: _money(-data.assetDebtMinor)),
+        PlanningValueLine(
+            label: 'Contas e investimentos (BRL)',
+            value: _money(data.accountsMinor)),
+        if (data.cardCreditMinor > 0)
+          PlanningValueLine(
+              label: 'Créditos dos cartões',
+              value: _money(data.cardCreditMinor)),
+        PlanningValueLine(
+            label: 'Outras dívidas e empréstimos',
+            value: _money(-data.otherDebtMinor)),
+        PlanningValueLine(
+            label: 'Dívidas dos cartões', value: _money(-data.cardDebtMinor)),
+        const SizedBox(height: 4),
+        Text(
+            'Investimentos entram pelas contas. Financiamentos vinculados '
+            'substituem o saldo manual do bem; outras dívidas cadastradas '
+            'entram uma vez.',
+            style: TextStyle(fontSize: 13, color: t.muted)),
+      ]),
+      const SizedBox(height: 10),
+      Row(children: [
+        Expanded(
+            child: PlanningTile(
+                label: 'Bens',
+                value: _money(data.assetsMinor),
+                color: t.income)),
+        const SizedBox(width: 10),
+        Expanded(
+            child: PlanningTile(
+                label: 'Financiamentos',
+                value: '− ${_money(data.assetDebtMinor)}')),
+      ]),
+      const Padding(
+        padding: EdgeInsets.fromLTRB(8, 24, 8, 10),
+        child: Text('Seus bens',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+      ),
+      if (data.assets.isEmpty)
+        PlanningSection(children: [
+          Text(
+              'Cadastre veículos, imóveis e outros bens para acompanhar seu '
+              'patrimônio.',
+              style: TextStyle(color: t.muted)),
+        ]),
+      for (final asset in data.assets)
+        Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: _assetCard(asset)),
+    ];
+  }
+
+  Widget _assetCard(Asset asset) {
+    final t = context.somia;
+    final open = _details.contains(asset.id);
+    final creditor = asset.managedCreditor ?? asset.current?.creditor;
+    return PlanningSection(
+      key: ValueKey('asset-${asset.id}'),
+      padding: const EdgeInsets.fromLTRB(18, 10, 6, 6),
+      children: [
+        Row(children: [
+          Expanded(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const SizedBox(height: 8),
+              Text(asset.name,
+                  style: const TextStyle(
+                      fontSize: 17, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 2),
+              Text(
+                  '${asset.kind.label}'
+                  '${asset.archived ? ' · Fora do patrimônio' : ''}',
+                  style: TextStyle(fontSize: 13, color: t.muted)),
+            ]),
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'Opções do bem',
+            enabled: !_busy,
+            icon: Icon(Icons.more_vert, color: t.muted),
+            onSelected: (value) =>
+                value == 'edit' ? _edit(asset: asset) : _archive(asset),
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: 'edit', child: Text('Editar bem')),
+              PopupMenuItem(
+                  value: 'archive',
+                  child: Text(asset.archived
+                      ? 'Reincluir no patrimônio'
+                      : 'Retirar do patrimônio')),
+            ],
+          ),
+        ]),
+        const SizedBox(height: 14),
+        Padding(
+          padding: const EdgeInsets.only(right: 12),
+          child: PlanningGrid(children: [
+            PlanningFigure(
+                label: 'Valor atual',
+                value: _money(asset.valueMinor),
+                size: 20),
+            PlanningFigure(
+                label: 'Valor líquido',
+                value: _money(asset.valueMinor - asset.debtMinor),
+                size: 20),
+            if (asset.debtMinor > 0)
+              PlanningFigure(
+                  label: 'Saldo do financiamento',
+                  value: '− ${_money(asset.debtMinor)}'),
+          ]),
+        ),
+        const SizedBox(height: 14),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: PlanningPillButton(
+              label: 'Atualizar avaliação',
+              icon: Icons.price_change_outlined,
+              onPressed:
+                  _busy ? null : () => _edit(asset: asset, valuation: true)),
+        ),
+        const SizedBox(height: 8),
+        Padding(
+          padding: const EdgeInsets.only(right: 12),
+          child: Divider(height: 1, color: t.outline),
+        ),
+        InkWell(
+          key: ValueKey('asset-details-${asset.id}'),
+          onTap: () => setState(
+              () => open ? _details.remove(asset.id) : _details.add(asset.id)),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(0, 12, 12, 8),
+            child: Row(children: [
+              const Expanded(
+                  child: Text('Dados e histórico de avaliações',
+                      style: TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.w600))),
+              Icon(open ? Icons.expand_less : Icons.expand_more,
+                  color: t.muted),
+            ]),
+          ),
+        ),
+        if (open)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(0, 0, 12, 10),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  PlanningValueLine(
+                      label: 'Aquisição · ${assetDate(asset.acquiredAt)}',
+                      value: _money(asset.acquisitionMinor)),
+                  if (asset.current != null)
+                    PlanningValueLine(
+                        label: 'Última avaliação',
+                        value: assetDate(asset.current!.date)),
+                  if (creditor?.isNotEmpty ?? false)
+                    PlanningValueLine(label: 'Credor', value: creditor!),
+                  if (asset.notes.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(asset.notes,
+                          style: TextStyle(fontSize: 13, color: t.muted)),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(0, 14, 0, 4),
+                    child: Text('Avaliações',
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: t.muted)),
+                  ),
+                  for (final v in asset.history)
+                    Container(
+                      decoration: BoxDecoration(
+                          border: Border(top: BorderSide(color: t.outline))),
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(children: [
+                              Expanded(
+                                  child: Text(assetDate(v.date),
+                                      style: const TextStyle(fontSize: 14))),
+                              Text(_money(v.valueMinor),
+                                  style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700)),
+                            ]),
+                            const SizedBox(height: 2),
+                            Text(
+                                'Financiamento: ${_money(v.debtMinor)}'
+                                '${v.creditor.isEmpty ? '' : ' · ${v.creditor}'}'
+                                '${v.notes.isEmpty ? '' : '\n${v.notes}'}',
+                                style: TextStyle(fontSize: 12, color: t.muted)),
+                          ]),
+                    ),
+                ]),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final data = _overview;
@@ -121,7 +341,7 @@ class _AssetsPageState extends State<AssetsPage> {
                 : RefreshIndicator(
                     onRefresh: _load,
                     child: ListView(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
                         physics: const AlwaysScrollableScrollPhysics(),
                         children: [
                           if (_busy) const LinearProgressIndicator(),
@@ -130,123 +350,7 @@ class _AssetsPageState extends State<AssetsPage> {
                                 style: TextStyle(
                                     color:
                                         Theme.of(context).colorScheme.error)),
-                          ModuleHero(
-                              label: 'Patrimônio líquido cadastrado',
-                              value: MoneyMinor.display(data.netMinor, 'BRL'),
-                              icon: Icons.home_work_outlined,
-                              children: [
-                                _metric('Bens', data.assetsMinor),
-                                _metric('Financiamentos dos bens',
-                                    -data.assetDebtMinor),
-                                ModuleDetails(
-                                    title: 'Composição do patrimônio',
-                                    children: [
-                                      _metric('Contas e investimentos (BRL)',
-                                          data.accountsMinor),
-                                      if (data.cardCreditMinor > 0)
-                                        _metric('Créditos dos cartões',
-                                            data.cardCreditMinor),
-                                      _metric('Outras dívidas e empréstimos',
-                                          -data.otherDebtMinor),
-                                      _metric('Dívidas dos cartões',
-                                          -data.cardDebtMinor),
-                                      const Text(
-                                          'Investimentos entram pelas contas. Financiamentos vinculados substituem o saldo manual do bem; outras dívidas cadastradas entram uma vez.'),
-                                    ]),
-                              ]),
-                          if (data.assets.isEmpty)
-                            const Padding(
-                                padding: EdgeInsets.all(24),
-                                child: Text(
-                                    'Cadastre veículos, imóveis e outros bens para acompanhar seu patrimônio.')),
-                          for (final asset in data.assets)
-                            Card(
-                                child: Padding(
-                                    padding: const EdgeInsets.all(16),
-                                    child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Row(children: [
-                                            Expanded(
-                                                child: Text(asset.name,
-                                                    style: Theme.of(context)
-                                                        .textTheme
-                                                        .titleLarge)),
-                                            IconButton(
-                                                tooltip: 'Editar bem',
-                                                onPressed: _busy
-                                                    ? null
-                                                    : () => _edit(asset: asset),
-                                                icon: const Icon(
-                                                    Icons.edit_outlined))
-                                          ]),
-                                          Text(
-                                              '${asset.kind.label}${asset.archived ? ' · Fora do patrimônio' : ''}'),
-                                          _metric(
-                                              'Valor atual', asset.valueMinor),
-                                          _metric('Saldo do financiamento',
-                                              -asset.debtMinor),
-                                          _metric(
-                                              'Valor líquido',
-                                              asset.valueMinor -
-                                                  asset.debtMinor),
-                                          ModuleDetails(
-                                              title: 'Dados do bem',
-                                              children: [
-                                                Text(
-                                                    'Aquisição: ${assetDate(asset.acquiredAt)} · ${MoneyMinor.display(asset.acquisitionMinor, 'BRL')}'),
-                                                if (asset.current != null)
-                                                  Text(
-                                                      'Avaliação: ${assetDate(asset.current!.date)}'),
-                                                if ((asset.managedCreditor ??
-                                                            asset.current
-                                                                ?.creditor)
-                                                        ?.isNotEmpty ??
-                                                    false)
-                                                  Text(
-                                                      'Credor: ${asset.managedCreditor ?? asset.current!.creditor}'),
-                                                if (asset.notes.isNotEmpty)
-                                                  Text(asset.notes),
-                                              ]),
-                                          const SizedBox(height: 12),
-                                          Wrap(
-                                              spacing: 8,
-                                              runSpacing: 8,
-                                              children: [
-                                                OutlinedButton.icon(
-                                                    onPressed: _busy
-                                                        ? null
-                                                        : () => _edit(
-                                                            asset: asset,
-                                                            valuation: true),
-                                                    icon: const Icon(Icons
-                                                        .price_change_outlined),
-                                                    label: const Text(
-                                                        'Atualizar avaliação')),
-                                                TextButton(
-                                                    onPressed: _busy
-                                                        ? null
-                                                        : () => _archive(asset),
-                                                    child: Text(asset.archived
-                                                        ? 'Reincluir'
-                                                        : 'Retirar do patrimônio'))
-                                              ]),
-                                          ExpansionTile(
-                                              tilePadding: EdgeInsets.zero,
-                                              title: const Text(
-                                                  'Histórico de avaliações'),
-                                              children: [
-                                                for (final v in asset.history)
-                                                  ListTile(
-                                                      contentPadding:
-                                                          EdgeInsets.zero,
-                                                      title: Text(
-                                                          '${assetDate(v.date)} · ${MoneyMinor.display(v.valueMinor, 'BRL')}'),
-                                                      subtitle: Text(
-                                                          'Financiamento: ${MoneyMinor.display(v.debtMinor, 'BRL')}${v.creditor.isEmpty ? '' : ' · ${v.creditor}'}${v.notes.isEmpty ? '' : '\n${v.notes}'}'))
-                                              ]),
-                                        ]))),
+                          ..._content(data),
                         ]))));
   }
 }

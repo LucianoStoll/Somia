@@ -28,4 +28,9 @@ abstract final class MoneyMinor {
     final prefix = currencyCode == 'BRL' ? 'R\$' : currencyCode;
     return '$prefix ${plain(minor)}';
   }
+
+  /// Como [display], com ponto nos milhares: "R\$ 1.175,33".
+  static String grouped(int minor, String currencyCode) =>
+      display(minor, currencyCode)
+          .replaceAllMapped(RegExp(r'\d{1,3}(?=(\d{3})+,)'), (m) => '${m[0]}.');
 }

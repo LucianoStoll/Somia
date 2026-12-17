@@ -1,3 +1,4 @@
+import '../../planning/presentation/planning_widgets.dart';
 import '../../../core/widgets/module_surface.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/section_tabs.dart';
@@ -215,13 +216,10 @@ class _DebtsPageState extends State<DebtsPage> {
     }
   }
 
-  Widget _card(List<Widget> children, {Key? key}) => Card(
+  Widget _card(List<Widget> children, {Key? key}) => Padding(
       key: key,
-      child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: children)));
+      padding: const EdgeInsets.only(bottom: 12),
+      child: PlanningSection(children: children));
 
   Widget _label(String text) =>
       Text(text, style: TextStyle(color: SomiaColors.muted, fontSize: 13));
@@ -297,108 +295,62 @@ class _DebtsPageState extends State<DebtsPage> {
                 ]))),
       ], key: ValueKey('debt-card-${debt.id}'));
 
-  Widget _stat(String label, String value, IconData icon, Color color) =>
-      _card([
-        Row(children: [
-          Icon(icon, color: color, size: 30),
-          const SizedBox(width: 12),
-          Expanded(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                _label(label),
-                const SizedBox(height: 4),
-                Text(value,
-                    style: const TextStyle(
-                        fontSize: 18, fontWeight: FontWeight.w700)),
-              ])),
-        ]),
-      ]);
-
   List<Widget> _overview(List<Debt> debts) {
+    final t = context.somia;
     final active = debts.where((d) => d.balanceMinor > 0).toList();
     final settled = debts.where((d) => d.balanceMinor <= 0).toList();
     final filtered = _showSettled ? settled : active;
-    final stats = [
-      _stat(
-          'Amortizado',
-          _money(debts.fold<int>(0, (s, d) => s + d.paidPrincipalMinor)),
-          Icons.donut_large,
-          SomiaColors.green),
-      _stat('Dívidas ativas', '${active.length}', Icons.receipt_long_outlined,
-          SomiaColors.blue),
-    ];
     return [
-      _card([
-        Row(children: [
-          _label('Saldo devedor'),
-          const SizedBox(width: 6),
-          Tooltip(
-              message: 'Somente pagamentos efetivados amortizam o saldo atual. '
-                  'A projeção considera as parcelas vinculadas, sem juros futuros.',
-              child:
-                  Icon(Icons.info_outline, size: 18, color: SomiaColors.muted)),
-        ]),
-        const SizedBox(height: 8),
-        _value(debts.fold<int>(0, (s, d) => s + d.balanceMinor), size: 30),
-        const Padding(
-            padding: EdgeInsets.symmetric(vertical: 14),
-            child: Divider(height: 1)),
-        _label('Após parcelas vinculadas'),
-        const SizedBox(height: 6),
-        _value(debts.fold<int>(0, (s, d) => s + d.projectedMinor), size: 22),
-        const SizedBox(height: 16),
-        _label('Projeção sem juros futuros.'),
+      PlanningHeadline(
+        label: 'Saldo devedor',
+        value: _money(debts.fold<int>(0, (s, d) => s + d.balanceMinor)),
+        valueKey: const ValueKey('debts-balance'),
+        caption: 'Após parcelas vinculadas: '
+            '${_money(debts.fold<int>(0, (s, d) => s + d.projectedMinor))}',
+        trailing: Tooltip(
+            message: 'Somente pagamentos efetivados amortizam o saldo atual. '
+                'A projeção considera as parcelas vinculadas, sem juros futuros.',
+            child: Icon(Icons.info_outline, size: 18, color: t.muted)),
+      ),
+      const SizedBox(height: 14),
+      Row(children: [
+        Expanded(
+            child: PlanningTile(
+                label: 'Amortizado',
+                value: _money(
+                    debts.fold<int>(0, (s, d) => s + d.paidPrincipalMinor)),
+                color: t.income)),
+        const SizedBox(width: 10),
+        Expanded(
+            child: PlanningTile(
+                label: 'Dívidas ativas', value: '${active.length}')),
       ]),
-      LayoutBuilder(builder: (context, constraints) {
-        if (constraints.maxWidth < 320 ||
-            MediaQuery.textScalerOf(context).scale(14) > 20) {
-          return Column(children: stats);
-        }
-        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(child: stats[0]),
-          const SizedBox(width: 8),
-          Expanded(child: stats[1]),
-        ]);
-      }),
-      SizedBox(
-          width: double.infinity,
-          child: SegmentedButton<bool>(
-              style: ButtonStyle(
-                  shape: WidgetStatePropertyAll(RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12))),
-                  side: WidgetStatePropertyAll(
-                      BorderSide(color: SomiaColors.outline)),
-                  backgroundColor: WidgetStateProperty.resolveWith((states) =>
-                      states.contains(WidgetState.selected)
-                          ? SomiaColors.blue
-                          : SomiaColors.surface),
-                  foregroundColor: WidgetStateProperty.resolveWith((states) =>
-                      states.contains(WidgetState.selected)
-                          ? SomiaColors.sidebar
-                          : Theme.of(context).colorScheme.onSurface)),
-              showSelectedIcon: false,
-              segments: [
-                ButtonSegment(
-                    value: false, label: Text('Ativas  ${active.length}')),
-                ButtonSegment(
-                    value: true, label: Text('Quitadas  ${settled.length}')),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(8, 24, 0, 10),
+        child: Row(children: [
+          const Expanded(
+            child: Text('Suas dívidas',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+          ),
+          PlanningPills<bool>(
+              options: [
+                (false, 'Ativas ${active.length}'),
+                (true, 'Quitadas ${settled.length}'),
               ],
-              selected: {_showSettled},
-              onSelectionChanged: (values) =>
-                  setState(() => _showSettled = values.single))),
-      const SizedBox(height: 18),
-      const Text('Suas dívidas',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-      const SizedBox(height: 12),
+              selected: _showSettled,
+              onChanged: (value) => setState(() => _showSettled = value)),
+        ]),
+      ),
       if (filtered.isEmpty)
         _card([
-          Text(debts.isEmpty
-              ? 'Cadastre uma dívida e vincule as despesas já existentes. '
-                  'O cadastro não gera receitas nem despesas.'
-              : _showSettled
-                  ? 'Nenhuma dívida quitada.'
-                  : 'Nenhuma dívida ativa.')
+          Text(
+              debts.isEmpty
+                  ? 'Cadastre uma dívida e vincule as despesas já existentes. '
+                      'O cadastro não gera receitas nem despesas.'
+                  : _showSettled
+                      ? 'Nenhuma dívida quitada.'
+                      : 'Nenhuma dívida ativa.',
+              style: TextStyle(color: t.muted))
         ]),
       for (final debt in filtered) _debtCard(debt),
     ];
@@ -638,7 +590,6 @@ class _DebtsPageState extends State<DebtsPage> {
     return ModuleSurface(
         child: Scaffold(
             appBar: AppBar(
-                toolbarHeight: 64,
                 bottom: debt == null
                     ? const SomiaSectionTabs.patrimony(
                         current: AppRoutes.debtsPath)
@@ -678,7 +629,7 @@ class _DebtsPageState extends State<DebtsPage> {
                     onRefresh: _load,
                     child: ListView(
                         key: ValueKey('debts-${debt?.id ?? 'overview'}'),
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
                         physics: const AlwaysScrollableScrollPhysics(),
                         children: [
                           if (_busy) const LinearProgressIndicator(),

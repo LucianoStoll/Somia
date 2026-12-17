@@ -168,15 +168,15 @@ void main() {
     addTearDown(getIt.reset);
     await _open(tester, const InvestmentsPage(), size: const Size(1280, 900));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Gerenciar aplicação'));
-    await tester.tap(find.text('Gerenciar aplicação'));
+    await tester.tap(find.byTooltip('Opções da aplicação'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Excluir aplicação'));
     await tester.tap(find.text('Excluir aplicação'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cancelar'));
     await tester.pumpAndSettle();
     expect(repo.overview.investments, hasLength(1));
+    await tester.tap(find.byTooltip('Opções da aplicação'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Excluir aplicação'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Excluir aplicação'));
@@ -257,8 +257,13 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('R\$ 2000,00'), findsNWidgets(2));
-      expect(find.text('Total em contas (BRL): R\$ 3000,00'), findsOneWidget);
+      expect(find.text('R\$ 2.000,00'), findsNWidgets(2));
+      expect(
+          tester
+              .widget<Text>(
+                  find.byKey(const ValueKey('investments-accounts-total')))
+              .data,
+          'R\$ 3.000,00');
       expect(find.text('Movimentar'), findsOneWidget);
       await tester.tap(find.byTooltip('Movimentar aplicação'));
       await tester.pumpAndSettle();

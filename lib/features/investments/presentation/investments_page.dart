@@ -12,6 +12,8 @@ import '../../accounts/domain/money_minor.dart';
 import '../domain/investment.dart';
 import 'investment_forms.dart';
 import 'investments_cubit.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../planning/presentation/planning_widgets.dart';
 
 class InvestmentsPage extends StatelessWidget {
   const InvestmentsPage({super.key});
@@ -129,10 +131,176 @@ class _InvestmentsView extends StatelessWidget {
     }
   }
 
+  List<Widget> _content(BuildContext context, InvestmentOverview overview) {
+    final t = context.somia;
+    final active =
+        overview.investments.where((i) => !i.account.isArchived).length;
+    final outside = overview.financialAssetsMinor - overview.investedMinor;
+    return [
+      PlanningHeadline(
+        label: 'Saldo atual das aplicações',
+        value: MoneyMinor.grouped(overview.investedMinor, 'BRL'),
+        valueKey: const ValueKey('investments-total'),
+        caption:
+            active == 1 ? '1 aplicação ativa' : '$active aplicações ativas',
+      ),
+      const SizedBox(height: 12),
+      PlanningExpander(title: 'Como o saldo é calculado', children: [
+        PlanningValueLine(
+            label: 'Aplicações',
+            value: MoneyMinor.grouped(overview.investedMinor, 'BRL')),
+        PlanningValueLine(
+            label: 'Outras contas', value: MoneyMinor.grouped(outside, 'BRL')),
+        const SizedBox(height: 4),
+        Text(
+            'Soma os saldos das contas em reais, incluindo as aplicações e '
+            'as contas fora do saldo do mês.',
+            style: TextStyle(fontSize: 13, color: t.muted)),
+      ]),
+      const SizedBox(height: 10),
+      Row(children: [
+        Expanded(
+          child: PlanningTile(
+              label: 'Total em contas (BRL)',
+              value: MoneyMinor.grouped(overview.financialAssetsMinor, 'BRL'),
+              valueKey: const ValueKey('investments-accounts-total')),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: PlanningTile(
+              label: 'Fora das aplicações',
+              value: MoneyMinor.grouped(outside, 'BRL'),
+              color: t.muted),
+        ),
+      ]),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(8, 24, 8, 10),
+        child: Text('Suas aplicações',
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+      ),
+      if (overview.investments.isEmpty)
+        PlanningSection(children: [
+          Text(
+              'Cadastre um CDB, uma conta remunerada pelo CDI ou uma poupança. '
+              'Você pode vincular uma conta que já utiliza no Somia.',
+              style: TextStyle(color: t.muted)),
+        ]),
+      for (final item in overview.investments)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: _investmentCard(context, overview, item),
+        ),
+    ];
+  }
+
+  Widget _investmentCard(
+      BuildContext context, InvestmentOverview overview, Investment item) {
+    final t = context.somia;
+    final maturity = item.maturityDate;
+    return PlanningSection(
+      key: ValueKey('investment-${item.id}'),
+      padding: const EdgeInsets.fromLTRB(18, 10, 6, 16),
+      children: [
+        Row(children: [
+          Expanded(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const SizedBox(height: 8),
+              Text(item.name,
+                  style: const TextStyle(
+                      fontSize: 17, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 2),
+              Text(
+                  [
+                    item.kind.label,
+                    if (item.institution.isNotEmpty) item.institution,
+                    if (item.account.isArchived) 'Arquivada',
+                  ].join(' · '),
+                  style: TextStyle(fontSize: 13, color: t.muted)),
+            ]),
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'Opções da aplicação',
+            icon: Icon(Icons.more_vert, color: t.muted),
+            onSelected: (value) => switch (value) {
+              'edit' => _edit(context, overview, item),
+              'archive' => _archive(context, item),
+              _ => _delete(context, item),
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(
+                  value: 'edit', child: Text('Editar aplicação')),
+              PopupMenuItem(
+                  value: 'archive',
+                  child:
+                      Text(item.account.isArchived ? 'Reativar' : 'Arquivar')),
+              const PopupMenuItem(
+                  value: 'delete', child: Text('Excluir aplicação')),
+            ],
+          ),
+        ]),
+        const SizedBox(height: 14),
+        Padding(
+          padding: const EdgeInsets.only(right: 12),
+          child: PlanningGrid(children: [
+            PlanningFigure(
+                label: 'Saldo',
+                value:
+                    MoneyMinor.grouped(item.account.currentBalanceMinor, 'BRL'),
+                size: 20),
+            maturity == null
+                ? PlanningFigure(label: 'Conta', value: item.account.name)
+                : PlanningFigure(
+                    label: 'Vencimento',
+                    value: '${maturity.day.toString().padLeft(2, '0')}/'
+                        '${maturity.month.toString().padLeft(2, '0')}/'
+                        '${maturity.year}'),
+          ]),
+        ),
+        if (maturity != null) ...[
+          const SizedBox(height: 8),
+          Text('Conta: ${item.account.name}',
+              style: TextStyle(fontSize: 13, color: t.muted)),
+        ],
+        if (item.notes.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Text(item.notes,
+                style: TextStyle(fontSize: 13, color: t.muted)),
+          ),
+        ],
+        const SizedBox(height: 14),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          if (!item.account.isArchived)
+            PopupMenuButton<InvestmentAction>(
+              tooltip: 'Movimentar aplicação',
+              onSelected: (action) =>
+                  _operation(context, overview, item, action),
+              itemBuilder: (_) => [
+                for (final action in InvestmentAction.values)
+                  PopupMenuItem(value: action, child: Text(action.label))
+              ],
+              child: IgnorePointer(
+                child: PlanningPillButton(
+                    label: 'Movimentar',
+                    icon: Icons.swap_vert,
+                    onPressed: () {}),
+              ),
+            ),
+          PlanningPillButton(
+            label: 'Ver extrato',
+            icon: Icons.receipt_long_outlined,
+            onPressed: () =>
+                context.go('${AppRoutes.accountsPath}/${item.account.id}'),
+          ),
+        ]),
+      ],
+    );
+  }
+
   @override
-  Widget build(
-    BuildContext context,
-  ) =>
+  Widget build(BuildContext context) =>
       BlocBuilder<InvestmentsCubit, InvestmentsState>(
         builder: (context, state) {
           final overview = state.overview;
@@ -184,162 +352,8 @@ class _InvestmentsView extends StatelessWidget {
                             child: ListView(
                               physics: const AlwaysScrollableScrollPhysics(),
                               padding:
-                                  const EdgeInsets.fromLTRB(16, 12, 16, 100),
-                              children: [
-                                ModuleHero(
-                                    label: 'Saldo atual das aplicações',
-                                    value: MoneyMinor.display(
-                                        overview.investedMinor, 'BRL'),
-                                    icon: Icons.savings_outlined,
-                                    children: [
-                                      Text(
-                                          'Total em contas (BRL): ${MoneyMinor.display(overview.financialAssetsMinor, 'BRL')}',
-                                          style: const TextStyle(fontSize: 13)),
-                                      const ModuleDetails(
-                                          title: 'Como o saldo é calculado',
-                                          children: [
-                                            Text(
-                                                'Soma os saldos das contas em reais, incluindo as aplicações e as contas fora do saldo do mês.')
-                                          ]),
-                                    ]),
-                                if (overview.investments.isEmpty)
-                                  const Padding(
-                                    padding: EdgeInsets.all(24),
-                                    child: Text(
-                                      'Cadastre um CDB, uma conta remunerada pelo CDI ou uma poupança. '
-                                      'Você pode vincular uma conta que já utiliza no Somia.',
-                                    ),
-                                  ),
-                                for (final item in overview.investments)
-                                  Card(
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(16),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            children: [
-                                              Expanded(
-                                                child: Text(
-                                                  item.name,
-                                                  style: Theme.of(context)
-                                                      .textTheme
-                                                      .titleMedium,
-                                                ),
-                                              ),
-                                              IconButton(
-                                                tooltip: 'Editar aplicação',
-                                                onPressed: () => _edit(
-                                                    context, overview, item),
-                                                icon: const Icon(
-                                                    Icons.edit_outlined),
-                                              ),
-                                            ],
-                                          ),
-                                          Text(
-                                            [
-                                              item.kind.label,
-                                              if (item.institution.isNotEmpty)
-                                                item.institution,
-                                              if (item.account.isArchived)
-                                                'Arquivada',
-                                            ].join(' · '),
-                                          ),
-                                          const SizedBox(height: 8),
-                                          Text(
-                                            MoneyMinor.display(
-                                              item.account.currentBalanceMinor,
-                                              'BRL',
-                                            ),
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .titleLarge
-                                                ?.copyWith(
-                                                    color: Theme.of(context)
-                                                        .colorScheme
-                                                        .primary,
-                                                    fontWeight:
-                                                        FontWeight.w700),
-                                          ),
-                                          Text('Conta: ${item.account.name}'),
-                                          if (item.maturityDate != null)
-                                            Text(
-                                              'Vencimento: ${item.maturityDate!.day}/${item.maturityDate!.month}/${item.maturityDate!.year}',
-                                            ),
-                                          if (item.notes.isNotEmpty)
-                                            Padding(
-                                              padding:
-                                                  const EdgeInsets.only(top: 8),
-                                              child: ModuleDetails(
-                                                  title: 'Observações',
-                                                  children: [Text(item.notes)]),
-                                            ),
-                                          const SizedBox(height: 12),
-                                          Wrap(
-                                            spacing: 8,
-                                            runSpacing: 8,
-                                            children: [
-                                              if (!item.account.isArchived)
-                                                PopupMenuButton<
-                                                    InvestmentAction>(
-                                                  tooltip:
-                                                      'Movimentar aplicação',
-                                                  onSelected: (action) =>
-                                                      _operation(
-                                                          context,
-                                                          overview,
-                                                          item,
-                                                          action),
-                                                  itemBuilder: (_) => [
-                                                    for (final action
-                                                        in InvestmentAction
-                                                            .values)
-                                                      PopupMenuItem(
-                                                          value: action,
-                                                          child: Text(
-                                                              action.label))
-                                                  ],
-                                                  child: const Chip(
-                                                      avatar: Icon(
-                                                          Icons.swap_vert,
-                                                          size: 18),
-                                                      label:
-                                                          Text('Movimentar')),
-                                                ),
-                                              TextButton(
-                                                onPressed: () => context.go(
-                                                  '${AppRoutes.accountsPath}/${item.account.id}',
-                                                ),
-                                                child:
-                                                    const Text('Ver extrato'),
-                                              ),
-                                              ModuleDetails(
-                                                  title: 'Gerenciar aplicação',
-                                                  children: [
-                                                    TextButton(
-                                                      onPressed: () => _delete(
-                                                          context, item),
-                                                      child: const Text(
-                                                          'Excluir aplicação'),
-                                                    ),
-                                                    TextButton(
-                                                      onPressed: () => _archive(
-                                                          context, item),
-                                                      child: Text(
-                                                        item.account.isArchived
-                                                            ? 'Reativar'
-                                                            : 'Arquivar',
-                                                      ),
-                                                    ),
-                                                  ]),
-                                            ],
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                              ],
+                                  const EdgeInsets.fromLTRB(16, 4, 16, 100),
+                              children: _content(context, overview),
                             ),
                           ),
           ));
